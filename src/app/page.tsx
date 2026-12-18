@@ -149,6 +149,7 @@ export default function HomePage() {
         cliente_nombre: nombre.trim(),
         cliente_whatsapp: numeroLimpio,
         servicio: servicioSeleccionado.nombre,
+        duracion_minutos: 60,
         fecha_hora: fechaHoraISO,
         estado: "pendiente",
       },
