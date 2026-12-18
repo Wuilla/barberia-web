@@ -30,6 +30,11 @@ export default function AdminPage() {
   const [cargando, setCargando] = useState(true);
   const [filtroFecha, setFiltroFecha] = useState("");
   const [actualizandoId, setActualizandoId] = useState<number | null>(null);
+  const [limites, setLimites] = useState<{
+    inicioHoy: number;
+    inicioSemana: number;
+    inicioMes: number;
+  } | null>(null);
 
   const cargarCitas = useCallback(async () => {
     setCargando(true);
@@ -50,6 +55,18 @@ export default function AdminPage() {
     const mm = String(hoy.getMonth() + 1).padStart(2, "0");
     const dd = String(hoy.getDate()).padStart(2, "0");
     setFiltroFecha(`${yyyy}-${mm}-${dd}`);
+
+    const inicioHoy = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+    const inicioSemana = new Date(inicioHoy);
+    inicioSemana.setDate(inicioHoy.getDate() - inicioHoy.getDay());
+    const inicioMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
+
+    setLimites({
+      inicioHoy: inicioHoy.getTime(),
+      inicioSemana: inicioSemana.getTime(),
+      inicioMes: inicioMes.getTime(),
+    });
+
     cargarCitas();
   }, [cargarCitas]);
 
@@ -74,19 +91,17 @@ export default function AdminPage() {
 
   const obtenerPrecio = (servicio: string) => PRECIOS[servicio] ?? 0;
 
-  const ahora = new Date();
-  const inicioHoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
-  const inicioSemana = new Date(inicioHoy);
-  inicioSemana.setDate(inicioHoy.getDate() - inicioHoy.getDay());
-  const inicioMes = new Date(ahora.getFullYear(), ahora.getMonth(), 1);
-
   const completadas = citas.filter((c) => c.estado === "completada");
 
-  const statsHoy = completadas.filter((c) => new Date(c.fecha_hora) >= inicioHoy);
-  const statsSemana = completadas.filter(
-    (c) => new Date(c.fecha_hora) >= inicioSemana
-  );
-  const statsMes = completadas.filter((c) => new Date(c.fecha_hora) >= inicioMes);
+  const statsHoy = limites
+    ? completadas.filter((c) => new Date(c.fecha_hora).getTime() >= limites.inicioHoy)
+    : [];
+  const statsSemana = limites
+    ? completadas.filter((c) => new Date(c.fecha_hora).getTime() >= limites.inicioSemana)
+    : [];
+  const statsMes = limites
+    ? completadas.filter((c) => new Date(c.fecha_hora).getTime() >= limites.inicioMes)
+    : [];
 
   const sumar = (lista: Cita[]) =>
     lista.reduce((acc, c) => acc + obtenerPrecio(c.servicio), 0);
