@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 
 const supabase = createClient(
@@ -69,11 +69,13 @@ export default function HomePage() {
   const [whatsapp, setWhatsapp] = useState("");
   const [guardando, setGuardando] = useState(false);
 
+  const carruselRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     const ahora = new Date();
     const lista: DiaOpcion[] = [];
 
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 365; i++) {
       const d = new Date(ahora);
       d.setDate(ahora.getDate() + i);
       const yyyy = d.getFullYear();
@@ -123,6 +125,12 @@ export default function HomePage() {
     }
   };
 
+  const moverCarrusel = (direccion: "izq" | "der") => {
+    if (!carruselRef.current) return;
+    const cantidad = direccion === "der" ? 280 : -280;
+    carruselRef.current.scrollBy({ left: cantidad, behavior: "smooth" });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -141,7 +149,6 @@ export default function HomePage() {
         cliente_nombre: nombre.trim(),
         cliente_whatsapp: numeroLimpio,
         servicio: servicioSeleccionado.nombre,
-        precio: servicioSeleccionado.precio,
         fecha_hora: fechaHoraISO,
         estado: "pendiente",
       },
@@ -241,8 +248,34 @@ export default function HomePage() {
             </h2>
             <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-5">
               <div>
-                <p className="text-xs text-zinc-400 mb-3">Selecciona el día</p>
-                <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
+                <div className="flex items-center justify-between mb-3 gap-2">
+                  <p className="text-xs text-zinc-400">
+                    Selecciona el día (desliza para ver más)
+                  </p>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => moverCarrusel("izq")}
+                      className="w-7 h-7 rounded-lg bg-zinc-950 border border-zinc-800 hover:border-zinc-600 text-zinc-200 text-sm font-bold"
+                      aria-label="Ver días anteriores"
+                    >
+                      ‹
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moverCarrusel("der")}
+                      className="w-7 h-7 rounded-lg bg-zinc-950 border border-zinc-800 hover:border-zinc-600 text-zinc-200 text-sm font-bold"
+                      aria-label="Ver más días"
+                    >
+                      ›
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  ref={carruselRef}
+                  className="flex gap-2 overflow-x-auto pb-2 scroll-smooth"
+                >
                   {dias.map((d) => {
                     const activo = fecha === d.fechaISO;
                     return (
@@ -250,7 +283,7 @@ export default function HomePage() {
                         key={d.fechaISO}
                         type="button"
                         onClick={() => handleSeleccionarFecha(d.fechaISO)}
-                        className={`py-2.5 px-2 rounded-xl border text-center transition ${
+                        className={`shrink-0 w-[72px] py-2.5 px-2 rounded-xl border text-center transition ${
                           activo
                             ? "bg-amber-500 text-zinc-950 border-amber-500 font-bold"
                             : "bg-zinc-950 text-zinc-200 border-zinc-800 hover:border-zinc-600"
@@ -275,7 +308,8 @@ export default function HomePage() {
                 </p>
                 {horariosDisponibles.length === 0 ? (
                   <p className="text-xs text-amber-400 bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-center">
-                    Ya no quedan horas disponibles para hoy. Selecciona mañana u otro día.
+                    Ya no quedan horas disponibles para hoy. Selecciona mañana u
+                    otro día.
                   </p>
                 ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
