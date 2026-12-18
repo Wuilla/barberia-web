@@ -1,179 +1,174 @@
-'use client';
+"use client";
 
-import { useState, useEffect, Suspense } from 'react';
-import { useParams } from 'next/navigation';
-import { supabase } from '@/lib/supabase';
-import { Scissors, Calendar, Clock, CheckCircle2, XCircle, AlertCircle, ArrowLeft } from 'lucide-react';
-import Link from 'next/link';
+import { useEffect, useState } from "react";
+import { useParams } from "next/navigation";
+import { createClient } from "@supabase/supabase-js";
+import Link from "next/link";
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
 
 interface Cita {
   id: string;
   cliente_nombre: string;
+  cliente_whatsapp: string;
   servicio: string;
+  precio: number;
   fecha_hora: string;
-  estado: 'pendiente' | 'confirmada' | 'completada' | 'cancelada';
+  estado: string;
 }
 
-function ConfirmarCitaContenido() {
+export default function ConfirmarCitaPage() {
   const params = useParams();
-  const id = typeof params?.id === 'string' ? params.id : '';
+  const id = params?.id as string;
+
   const [cita, setCita] = useState<Cita | null>(null);
-  const [cargando, setCargando] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [actualizando, setActualizando] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
     if (!id) return;
     const cargarCita = async () => {
-      setCargando(true);
+      setLoading(true);
       const { data, error } = await supabase
-        .from('citas')
-        .select('id, cliente_nombre, servicio, fecha_hora, estado')
-        .eq('id', id)
+        .from("citas")
+        .select("*")
+        .eq("id", id)
         .single();
 
-      if (error || !data) {
-        setErrorMsg('No encontramos esta cita. Verifica el enlace o agenda una nueva.');
-      } else {
-        setCita(data as Cita);
+      if (!error && data) {
+        setCita(data);
       }
-      setCargando(false);
+      setLoading(false);
     };
-
     cargarCita();
   }, [id]);
 
-  const actualizarEstado = async (nuevoEstado: 'confirmada' | 'cancelada') => {
+  const cambiarEstado = async (nuevoEstado: "confirmada" | "cancelada") => {
     if (!cita) return;
     setActualizando(true);
     const { error } = await supabase
-      .from('citas')
+      .from("citas")
       .update({ estado: nuevoEstado })
-      .eq('id', cita.id);
+      .eq("id", cita.id);
 
     if (!error) {
       setCita({ ...cita, estado: nuevoEstado });
     } else {
-      setErrorMsg('No se pudo actualizar el estado. Intenta de nuevo.');
+      alert("Error al actualizar el estado: " + error.message);
     }
     setActualizando(false);
   };
 
-  const formatearFechaHora = (iso: string) => {
-    const d = new Date(iso);
-    return {
-      fecha: d.toLocaleDateString('es-VE', { weekday: 'long', day: 'numeric', month: 'long' }),
-      hora: d.toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit', hour12: true }),
-    };
-  };
+  if (loading) {
+    return (
+      <main className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-6">
+        <p className="text-zinc-400 animate-pulse">Cargando tu cita...</p>
+      </main>
+    );
+  }
+
+  if (!cita) {
+    return (
+      <main className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center p-6 text-center">
+        <h1 className="text-2xl font-bold mb-2">Cita no encontrada</h1>
+        <p className="text-zinc-400 mb-6">
+          Es posible que esta cita haya sido eliminada o el enlace sea incorrecto.
+        </p>
+        <Link
+          href="/"
+          className="bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold px-6 py-3 rounded-lg"
+        >
+          Agendar una nueva cita
+        </Link>
+      </main>
+    );
+  }
+
+  const fechaObj = new Date(cita.fecha_hora);
+  const fechaTexto = fechaObj.toLocaleDateString("es-VE", {
+    weekday: "long",
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  });
+  const horaTexto = fechaObj.toLocaleTimeString("es-VE", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
 
   return (
-    <div className="max-w-lg w-full mx-auto px-4 py-10 flex-1 flex flex-col justify-center">
-      {cargando ? (
-        <p className="text-center text-zinc-400 text-sm">Cargando detalles de tu cita...</p>
-      ) : errorMsg ? (
-        <div className="bg-zinc-900 border border-red-900/60 rounded-2xl p-6 text-center space-y-4">
-          <AlertCircle className="w-12 h-12 text-red-400 mx-auto" />
-          <p className="text-sm text-zinc-300">{errorMsg}</p>
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 text-zinc-950 font-semibold text-sm"
-          >
-            <ArrowLeft className="w-4 h-4" /> Ir a agendar
-          </Link>
+    <main className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-6">
+      <div className="w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-2xl p-6 shadow-xl">
+        <div className="text-center mb-6">
+          <p className="text-amber-500 font-bold tracking-widest text-sm uppercase">
+            ✂ Barber Studio
+          </p>
+          <h1 className="text-2xl font-bold mt-1">Estado de tu cita</h1>
         </div>
-      ) : cita ? (
-        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-6">
-          <div className="text-center space-y-2">
+
+        <div className="space-y-3 bg-zinc-950/60 border border-zinc-800 rounded-xl p-4 mb-6 text-sm">
+          <div className="flex justify-between">
+            <span className="text-zinc-400">Cliente:</span>
+            <span className="font-semibold">{cita.cliente_nombre}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-zinc-400">Servicio:</span>
+            <span className="font-semibold">{cita.servicio}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-zinc-400">Precio:</span>
+            <span className="font-semibold text-amber-400">${cita.precio}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-zinc-400">Fecha:</span>
+            <span className="font-semibold capitalize">{fechaTexto}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-zinc-400">Hora:</span>
+            <span className="font-semibold">{horaTexto}</span>
+          </div>
+          <div className="flex justify-between items-center pt-2 border-t border-zinc-800">
+            <span className="text-zinc-400">Estado:</span>
             <span
-              className={`inline-block text-xs uppercase font-bold px-3 py-1 rounded-full border ${
-                cita.estado === 'confirmada'
-                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                  : cita.estado === 'completada'
-                  ? 'bg-sky-500/10 text-sky-400 border-sky-500/30'
-                  : cita.estado === 'cancelada'
-                  ? 'bg-red-500/10 text-red-400 border-red-500/30'
-                  : 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+              className={`px-3 py-1 rounded-full text-xs font-bold uppercase ${
+                cita.estado === "confirmada"
+                  ? "bg-emerald-500/20 text-emerald-400"
+                  : cita.estado === "cancelada"
+                  ? "bg-red-500/20 text-red-400"
+                  : "bg-amber-500/20 text-amber-400"
               }`}
             >
-              Estado: {cita.estado === 'completada' ? 'Asistió' : cita.estado}
+              {cita.estado || "pendiente"}
             </span>
-            <h1 className="text-2xl font-extrabold">Hola, {cita.cliente_nombre}</h1>
-            <p className="text-zinc-400 text-sm">Aquí tienes los detalles de tu reserva</p>
           </div>
+        </div>
 
-          <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-3 text-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-zinc-400">Servicio</span>
-              <span className="font-semibold text-white">{cita.servicio}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-zinc-400 flex items-center gap-1.5">
-                <Calendar className="w-4 h-4 text-amber-500" /> Fecha
-              </span>
-              <span className="font-semibold capitalize">{formatearFechaHora(cita.fecha_hora).fecha}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-zinc-400 flex items-center gap-1.5">
-                <Clock className="w-4 h-4 text-amber-500" /> Hora
-              </span>
-              <span className="font-bold text-amber-400">{formatearFechaHora(cita.fecha_hora).hora}</span>
-            </div>
-          </div>
-
-          {cita.estado !== 'cancelada' && cita.estado !== 'completada' && (
-            <div className="flex flex-col gap-3">
-              {cita.estado !== 'confirmada' && (
-                <button
-                  disabled={actualizando}
-                  onClick={() => actualizarEstado('confirmada')}
-                  className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 font-bold text-sm transition flex items-center justify-center gap-2"
-                >
-                  <CheckCircle2 className="w-5 h-5" /> Sí, confirmo que asistiré
-                </button>
-              )}
-              <button
-                disabled={actualizando}
-                onClick={() => actualizarEstado('cancelada')}
-                className="w-full py-3 rounded-xl bg-zinc-800 hover:bg-red-950/60 hover:text-red-400 disabled:opacity-50 text-zinc-300 font-medium text-sm transition flex items-center justify-center gap-2"
-              >
-                <XCircle className="w-4 h-4" /> Cancelar mi cita
-              </button>
-            </div>
+        <div className="flex flex-col gap-3">
+          {cita.estado !== "confirmada" && (
+            <button
+              onClick={() => cambiarEstado("confirmada")}
+              disabled={actualizando}
+              className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-3 rounded-xl transition"
+            >
+              {actualizando ? "Guardando..." : "Confirmar asistencia"}
+            </button>
           )}
 
-          <div className="text-center pt-2">
-            <Link href="/" className="text-xs text-zinc-400 hover:text-amber-400 transition">
-              ← Agendar una nueva cita
-            </Link>
-          </div>
+          {cita.estado !== "cancelada" && (
+            <button
+              onClick={() => cambiarEstado("cancelada")}
+              disabled={actualizando}
+              className="w-full bg-zinc-800 hover:bg-red-600/80 disabled:opacity-50 text-zinc-200 font-bold py-3 rounded-xl transition"
+            >
+              Cancelar cita
+            </button>
+          )}
         </div>
-      ) : null}
-    </div>
-  );
-}
-
-export default function ConfirmarCitaPage() {
-  return (
-    <main className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col">
-      <header className="border-b border-zinc-800 bg-zinc-900/60 backdrop-blur">
-        <div className="max-w-lg mx-auto px-4 py-4 flex items-center justify-center">
-          <div className="flex items-center gap-2">
-            <Scissors className="w-5 h-5 text-amber-500" />
-            <span className="font-bold text-base tracking-wide">BARBER STUDIO</span>
-          </div>
-        </div>
-      </header>
-
-      <Suspense
-        fallback={
-          <div className="max-w-lg w-full mx-auto px-4 py-10 flex-1 flex items-center justify-center">
-            <p className="text-zinc-400 text-sm">Cargando detalles de tu cita...</p>
-          </div>
-        }
-      >
-        <ConfirmarCitaContenido />
-      </Suspense>
+      </div>
     </main>
   );
 }
