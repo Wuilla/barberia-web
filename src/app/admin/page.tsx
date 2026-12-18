@@ -30,6 +30,7 @@ export default function AdminPage() {
   const [cargando, setCargando] = useState(true);
   const [filtroFecha, setFiltroFecha] = useState("");
   const [actualizandoId, setActualizandoId] = useState<number | null>(null);
+  const [reseteando, setReseteando] = useState(false);
   const [limites, setLimites] = useState<{
     inicioHoy: number;
     inicioSemana: number;
@@ -89,6 +90,25 @@ export default function AdminPage() {
     );
   };
 
+  const resetearCitas = async () => {
+    const confirmar = window.confirm(
+      "¿Seguro que quieres borrar TODAS las citas y dejar la app en cero? Esto no se puede deshacer."
+    );
+    if (!confirmar) return;
+
+    setReseteando(true);
+    const { error } = await supabase.from("citas").delete().neq("id", 0);
+    setReseteando(false);
+
+    if (error) {
+      alert("Error al resetear: " + error.message);
+      return;
+    }
+
+    setCitas([]);
+    alert("Listo: todas las citas fueron eliminadas.");
+  };
+
   const obtenerPrecio = (servicio: string) => PRECIOS[servicio] ?? 0;
 
   const completadas = citas.filter((c) => c.estado === "completada");
@@ -137,13 +157,23 @@ export default function AdminPage() {
             </p>
             <h1 className="text-2xl font-bold mt-1">Control de Citas y Ganancias</h1>
           </div>
-          <button
-            type="button"
-            onClick={cargarCitas}
-            className="bg-zinc-900 border border-zinc-800 hover:border-zinc-600 px-4 py-2 rounded-xl text-xs font-semibold"
-          >
-            ↻ Actualizar lista
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={cargarCitas}
+              className="bg-zinc-900 border border-zinc-800 hover:border-zinc-600 px-4 py-2 rounded-xl text-xs font-semibold"
+            >
+              ↻ Actualizar lista
+            </button>
+            <button
+              type="button"
+              disabled={reseteando || citas.length === 0}
+              onClick={resetearCitas}
+              className="bg-red-950/60 border border-red-800 hover:bg-red-900 disabled:opacity-50 px-4 py-2 rounded-xl text-xs font-semibold text-red-300"
+            >
+              {reseteando ? "Borrando..." : "🗑 Resetear"}
+            </button>
+          </div>
         </div>
 
         {/* Resumen de ganancias */}
