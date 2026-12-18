@@ -21,10 +21,7 @@ interface Cita {
 export default function AdminPage() {
   const [citas, setCitas] = useState<Cita[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filtroMes, setFiltroMes] = useState(() => {
-    const hoy = new Date();
-    return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
-  });
+  const [filtroMes, setFiltroMes] = useState("");
 
   const cargarCitas = async () => {
     setLoading(true);
@@ -40,13 +37,21 @@ export default function AdminPage() {
   };
 
   useEffect(() => {
+    const hoy = new Date();
+    setFiltroMes(
+      `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`
+    );
     cargarCitas();
   }, []);
 
   const citasDelMes = useMemo(() => {
+    if (!filtroMes) return [];
     return citas.filter((c) => {
       const d = new Date(c.fecha_hora);
-      const mesCita = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const mesCita = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
+        2,
+        "0"
+      )}`;
       return mesCita === filtroMes;
     });
   }, [citas, filtroMes]);
