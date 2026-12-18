@@ -1,8 +1,6 @@
 "use client";
 
-export const dynamic = "force-dynamic";
-
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
 import Link from "next/link";
@@ -22,7 +20,7 @@ interface Cita {
   estado: string;
 }
 
-export default function ConfirmarCitaPage() {
+function ConfirmarCitaContenido() {
   const params = useParams();
   const id = params?.id as string;
 
@@ -172,5 +170,19 @@ export default function ConfirmarCitaPage() {
         </div>
       </div>
     </main>
+  );
+}
+
+export default function ConfirmarCitaPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-6">
+          <p className="text-zinc-400 animate-pulse">Cargando tu cita...</p>
+        </main>
+      }
+    >
+      <ConfirmarCitaContenido />
+    </Suspense>
   );
 }
