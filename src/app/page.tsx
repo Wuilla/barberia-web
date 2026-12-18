@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 
 const supabase = createClient(
@@ -65,6 +65,8 @@ export default function HomePage() {
   const [horaActual, setHoraActual] = useState<number>(0);
   const [fecha, setFecha] = useState("");
   const [hora, setHora] = useState("");
+  const [horasOcupadas, setHorasOcupadas] = useState<string[]>([]);
+  const [cargandoHoras, setCargandoHoras] = useState(false);
   const [nombre, setNombre] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [guardando, setGuardando] = useState(false);
@@ -99,31 +101,58 @@ export default function HomePage() {
     setHoyISO(hoy);
     setHoraActual(hActual);
     setFecha(hoy);
-
-    const primerasDisponibles = HORARIOS.filter((h) => h.horaNum > hActual);
-    setHora(primerasDisponibles.length > 0 ? primerasDisponibles[0].valor : "");
   }, []);
 
-  const horariosDisponibles =
-    fecha === hoyISO
-      ? HORARIOS.filter((h) => h.horaNum > horaActual)
-      : HORARIOS;
+  const cargarHorasOcupadas = useCallback(async (fechaSeleccionada: string) => {
+    if (!fechaSeleccionada) return;
+    setCargandoHoras(true);
 
-  const handleSeleccionarFecha = (nuevaFecha: string) => {
-    setFecha(nuevaFecha);
-    const disponibles =
-      nuevaFecha === hoyISO
-        ? HORARIOS.filter((h) => h.horaNum > horaActual)
-        : HORARIOS;
+    const inicioDia = new Date(`${fechaSeleccionada}T00:00:00`).toISOString();
+    const finDia = new Date(`${fechaSeleccionada}T23:59:59`).toISOString();
 
-    if (disponibles.length > 0) {
-      if (!disponibles.some((h) => h.valor === hora)) {
-        setHora(disponibles[0].valor);
-      }
-    } else {
-      setHora("");
+    const { data, error } = await supabase
+      .from("citas")
+      .select("fecha_hora, estado")
+      .gte("fecha_hora", inicioDia)
+      .lte("fecha_hora", finDia);
+
+    if (error || !data) {
+      setHorasOcupadas([]);
+      setCargandoHoras(false);
+      return;
     }
-  };
+
+    const ocupadas = data
+      .filter((c) => c.estado !== "cancelada")
+      .map((c) => {
+        const d = new Date(c.fecha_hora);
+        const hh = String(d.getHours()).padStart(2, "0");
+        return `${hh}:00`;
+      });
+
+    setHorasOcupadas(ocupadas);
+    setCargandoHoras(false);
+  }, []);
+
+  useEffect(() => {
+    if (fecha) {
+      cargarHorasOcupadas(fecha);
+    }
+  }, [fecha, cargarHorasOcupadas]);
+
+  const horariosDisponibles = HORARIOS.filter((h) => {
+    const yaPaso = fecha === hoyISO && h.horaNum <= horaActual;
+    const estaOcupada = horasOcupadas.includes(h.valor);
+    return !yaPaso && !estaOcupada;
+  });
+
+  useEffect(() => {
+    if (horariosDisponibles.length === 0) {
+      setHora("");
+    } else if (!horariosDisponibles.some((h) => h.valor === hora)) {
+      setHora(horariosDisponibles[0].valor);
+    }
+  }, [horariosDisponibles, hora]);
 
   const moverCarrusel = (direccion: "izq" | "der") => {
     if (!carruselRef.current) return;
@@ -136,6 +165,12 @@ export default function HomePage() {
 
     if (!nombre.trim() || !whatsapp.trim() || !fecha || !hora) {
       alert("Por favor completa todos los campos y elige una hora disponible.");
+      return;
+    }
+
+    if (horasOcupadas.includes(hora)) {
+      alert("Esa hora ya fue reservada. Por favor elige otra.");
+      cargarHorasOcupadas(fecha);
       return;
     }
 
@@ -187,6 +222,7 @@ export default function HomePage() {
 
     setNombre("");
     setWhatsapp("");
+    await cargarHorasOcupadas(fecha);
     alert("¡Cita agendada! Se abrirá WhatsApp para confirmar con el barbero.");
   };
 
@@ -283,7 +319,7 @@ export default function HomePage() {
                       <button
                         key={d.fechaISO}
                         type="button"
-                        onClick={() => handleSeleccionarFecha(d.fechaISO)}
+                        onClick={() => setFecha(d.fechaISO)}
                         className={`shrink-0 w-[72px] py-2.5 px-2 rounded-xl border text-center transition ${
                           activo
                             ? "bg-amber-500 text-zinc-950 border-amber-500 font-bold"
@@ -307,9 +343,13 @@ export default function HomePage() {
                 <p className="text-xs text-zinc-400 mb-3">
                   Horas libres (bloques de 1 hora)
                 </p>
-                {horariosDisponibles.length === 0 ? (
+                {cargandoHoras ? (
+                  <p className="text-xs text-zinc-400 bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-center">
+                    Cargando disponibilidad...
+                  </p>
+                ) : horariosDisponibles.length === 0 ? (
                   <p className="text-xs text-amber-400 bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-center">
-                    Ya no quedan horas disponibles para hoy. Selecciona mañana u
+                    Ya no quedan horas disponibles para este día. Selecciona
                     otro día.
                   </p>
                 ) : (
@@ -375,7 +415,7 @@ export default function HomePage() {
 
           <button
             type="submit"
-            disabled={guardando || !hora}
+            disabled={guardando || cargandoHoras || !hora}
             className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 font-bold py-3.5 rounded-xl transition text-sm"
           >
             {guardando ? "Agendando..." : "Confirmar Reserva"}
