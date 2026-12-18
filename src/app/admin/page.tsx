@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 
 const supabase = createClient(
@@ -8,238 +8,276 @@ const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 );
 
+const PRECIOS: Record<string, number> = {
+  Corte: 8,
+  "Perfilado de Barba": 5,
+  Barba: 5,
+  "Corte + Perfilado de Barba": 13,
+  "Corte + Barba": 13,
+};
+
 interface Cita {
-  id: string;
+  id: number;
   cliente_nombre: string;
   cliente_whatsapp: string;
   servicio: string;
-  precio: number;
   fecha_hora: string;
   estado: string;
 }
 
 export default function AdminPage() {
   const [citas, setCitas] = useState<Cita[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [filtroMes, setFiltroMes] = useState("");
+  const [cargando, setCargando] = useState(true);
+  const [filtroFecha, setFiltroFecha] = useState("");
+  const [actualizandoId, setActualizandoId] = useState<number | null>(null);
 
-  const cargarCitas = async () => {
-    setLoading(true);
+  const cargarCitas = useCallback(async () => {
+    setCargando(true);
     const { data, error } = await supabase
       .from("citas")
-      .select("*")
+      .select("id, cliente_nombre, cliente_whatsapp, servicio, fecha_hora, estado")
       .order("fecha_hora", { ascending: true });
 
     if (!error && data) {
       setCitas(data);
     }
-    setLoading(false);
-  };
+    setCargando(false);
+  }, []);
 
   useEffect(() => {
     const hoy = new Date();
-    setFiltroMes(
-      `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`
-    );
+    const yyyy = hoy.getFullYear();
+    const mm = String(hoy.getMonth() + 1).padStart(2, "0");
+    const dd = String(hoy.getDate()).padStart(2, "0");
+    setFiltroFecha(`${yyyy}-${mm}-${dd}`);
     cargarCitas();
-  }, []);
+  }, [cargarCitas]);
 
-  const citasDelMes = useMemo(() => {
-    if (!filtroMes) return [];
-    return citas.filter((c) => {
-      const d = new Date(c.fecha_hora);
-      const mesCita = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
-        2,
-        "0"
-      )}`;
-      return mesCita === filtroMes;
-    });
-  }, [citas, filtroMes]);
-
-  const totalIngresosMes = useMemo(() => {
-    return citasDelMes
-      .filter((c) => c.estado !== "cancelada")
-      .reduce((acc, c) => acc + Number(c.precio || 0), 0);
-  }, [citasDelMes]);
-
-  const abrirWhatsAppRecordatorio = (cita: Cita) => {
-    const fechaObj = new Date(cita.fecha_hora);
-    const fechaTexto = fechaObj.toLocaleDateString("es-VE", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    });
-    const horaTexto = fechaObj.toLocaleTimeString("es-VE", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true,
-    });
-
-    const mensaje = `Hola ${cita.cliente_nombre}! Te recordamos tu cita en Barber Studio:\n• Servicio: ${cita.servicio}\n• Fecha: ${fechaTexto}\n• Hora: ${horaTexto}\n\nPor favor respóndenos con un *SÍ* para confirmar tu asistencia.`;
-
-    const url = `https://wa.me/${cita.cliente_whatsapp}?text=${encodeURIComponent(
-      mensaje
-    )}`;
-
-    // Reutiliza siempre la misma pestaña de WhatsApp
-    window.open(url, "whatsapp_tab");
-  };
-
-  const eliminarCita = async (id: string) => {
-    if (!window.confirm("¿Eliminar esta cita?")) return;
-    const { error } = await supabase.from("citas").delete().eq("id", id);
-    if (!error) {
-      setCitas((prev) => prev.filter((c) => c.id !== id));
-    } else {
-      alert("Error al eliminar: " + error.message);
-    }
-  };
-
-  const resetearAgenda = async () => {
-    const confirmar = window.confirm(
-      "¿Seguro que deseas eliminar TODAS las citas y dejar la agenda como nueva (0 citas)? Esta acción no se puede deshacer."
-    );
-    if (!confirmar) return;
-
+  const cambiarEstado = async (id: number, nuevoEstado: string) => {
+    setActualizandoId(id);
     const { error } = await supabase
       .from("citas")
-      .delete()
-      .not("id", "is", null);
+      .update({ estado: nuevoEstado })
+      .eq("id", id);
 
-    if (!error) {
-      setCitas([]);
-      alert("Agenda reiniciada a cero.");
-    } else {
-      alert("Error al reiniciar: " + error.message);
+    setActualizandoId(null);
+
+    if (error) {
+      alert("Error al actualizar estado: " + error.message);
+      return;
     }
+
+    setCitas((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, estado: nuevoEstado } : c))
+    );
   };
+
+  const obtenerPrecio = (servicio: string) => PRECIOS[servicio] ?? 0;
+
+  const ahora = new Date();
+  const inicioHoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
+  const inicioSemana = new Date(inicioHoy);
+  inicioSemana.setDate(inicioHoy.getDate() - inicioHoy.getDay());
+  const inicioMes = new Date(ahora.getFullYear(), ahora.getMonth(), 1);
+
+  const completadas = citas.filter((c) => c.estado === "completada");
+
+  const statsHoy = completadas.filter((c) => new Date(c.fecha_hora) >= inicioHoy);
+  const statsSemana = completadas.filter(
+    (c) => new Date(c.fecha_hora) >= inicioSemana
+  );
+  const statsMes = completadas.filter((c) => new Date(c.fecha_hora) >= inicioMes);
+
+  const sumar = (lista: Cita[]) =>
+    lista.reduce((acc, c) => acc + obtenerPrecio(c.servicio), 0);
+
+  const citasFiltradas = filtroFecha
+    ? citas.filter((c) => {
+        const d = new Date(c.fecha_hora);
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const dd = String(d.getDate()).padStart(2, "0");
+        return `${yyyy}-${mm}-${dd}` === filtroFecha;
+      })
+    : citas;
 
   const formatearFechaHora = (iso: string) => {
     const d = new Date(iso);
-    return {
-      fecha: d.toLocaleDateString("es-VE", { day: "2-digit", month: "2-digit" }),
-      hora: d.toLocaleTimeString("es-VE", {
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: true,
-      }),
-    };
+    return d.toLocaleString("es-VE", {
+      day: "2-digit",
+      month: "short",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    });
   };
 
   return (
-    <main className="min-h-screen bg-zinc-950 text-zinc-100">
-      <header className="border-b border-zinc-800 bg-zinc-900/60 backdrop-blur sticky top-0 z-10">
-        <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between gap-4 flex-wrap">
+    <main className="min-h-screen bg-zinc-950 text-zinc-100 py-8 px-4">
+      <div className="max-w-4xl mx-auto space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold text-amber-500">
-              ✂ Panel de Barbero
-            </h1>
-            <p className="text-xs text-zinc-400">
-              Gestión de citas e ingresos
+            <p className="text-amber-500 font-bold tracking-widest text-xs uppercase">
+              ✂ Panel de Administración
+            </p>
+            <h1 className="text-2xl font-bold mt-1">Control de Citas y Ganancias</h1>
+          </div>
+          <button
+            type="button"
+            onClick={cargarCitas}
+            className="bg-zinc-900 border border-zinc-800 hover:border-zinc-600 px-4 py-2 rounded-xl text-xs font-semibold"
+          >
+            ↻ Actualizar lista
+          </button>
+        </div>
+
+        {/* Resumen de ganancias */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
+            <p className="text-xs text-zinc-400">Hoy (atendidas)</p>
+            <p className="text-2xl font-bold text-amber-400 mt-1">
+              ${sumar(statsHoy)}
+            </p>
+            <p className="text-xs text-zinc-500 mt-1">
+              {statsHoy.length} cliente(s)
             </p>
           </div>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={cargarCitas}
-              className="bg-zinc-800 hover:bg-zinc-700 text-sm px-3 py-2 rounded-lg font-medium"
-            >
-              Actualizar
-            </button>
-            <button
-              onClick={resetearAgenda}
-              className="bg-red-600 hover:bg-red-500 text-white text-sm px-3 py-2 rounded-lg font-bold"
-            >
-              Reset (0 citas)
-            </button>
+
+          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
+            <p className="text-xs text-zinc-400">Esta semana (atendidas)</p>
+            <p className="text-2xl font-bold text-amber-400 mt-1">
+              ${sumar(statsSemana)}
+            </p>
+            <p className="text-xs text-zinc-500 mt-1">
+              {statsSemana.length} cliente(s)
+            </p>
+          </div>
+
+          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
+            <p className="text-xs text-zinc-400">Este mes (atendidas)</p>
+            <p className="text-2xl font-bold text-amber-400 mt-1">
+              ${sumar(statsMes)}
+            </p>
+            <p className="text-xs text-zinc-500 mt-1">
+              {statsMes.length} cliente(s)
+            </p>
           </div>
         </div>
-      </header>
 
-      <section className="max-w-4xl mx-auto px-4 py-6 space-y-6">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
-            <label className="text-xs text-zinc-400 block mb-1">
-              Filtrar por mes
-            </label>
+        {/* Filtro por fecha */}
+        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <label className="text-xs text-zinc-400">Filtrar por día:</label>
             <input
-              type="month"
-              value={filtroMes}
-              onChange={(e) => setFiltroMes(e.target.value)}
-              className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-100"
+              type="date"
+              value={filtroFecha}
+              onChange={(e) => setFiltroFecha(e.target.value)}
+              className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-amber-500"
             />
           </div>
-          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
-            <p className="text-xs text-zinc-400">Cortes del mes</p>
-            <p className="text-2xl font-bold mt-1">{citasDelMes.length}</p>
-          </div>
-          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4">
-            <p className="text-xs text-zinc-400">Ingresos estimados (mes)</p>
-            <p className="text-2xl font-bold text-emerald-400 mt-1">
-              ${totalIngresosMes}
-            </p>
-          </div>
+          {filtroFecha && (
+            <button
+              type="button"
+              onClick={() => setFiltroFecha("")}
+              className="text-xs text-amber-400 hover:underline"
+            >
+              Ver todas las fechas
+            </button>
+          )}
         </div>
 
-        {loading ? (
-          <p className="text-zinc-400 text-center py-10">Cargando citas...</p>
-        ) : citasDelMes.length === 0 ? (
-          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-8 text-center text-zinc-400">
-            No hay citas registradas para este mes.
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {citasDelMes.map((cita) => {
-              const { fecha, hora } = formatearFechaHora(cita.fecha_hora);
+        {/* Lista de citas */}
+        <div className="space-y-3">
+          {cargando ? (
+            <p className="text-sm text-zinc-400 text-center py-8">
+              Cargando citas...
+            </p>
+          ) : citasFiltradas.length === 0 ? (
+            <p className="text-sm text-zinc-400 text-center bg-zinc-900 border border-zinc-800 rounded-2xl py-8">
+              No hay citas para esta fecha.
+            </p>
+          ) : (
+            citasFiltradas.map((c) => {
+              const precio = obtenerPrecio(c.servicio);
+              const telLimpio = c.cliente_whatsapp.replace(/\D/g, "");
+              const msgRecordatorio = encodeURIComponent(
+                `Hola ${c.cliente_nombre}! Te recuerdo tu cita en Barber Studio (${formatearFechaHora(
+                  c.fecha_hora
+                )}) para ${c.servicio}.`
+              );
+
               return (
                 <div
-                  key={cita.id}
-                  className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  key={c.id}
+                  className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
                 >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="font-bold text-base">
-                        {cita.cliente_nombre}
-                      </h2>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-bold text-sm">
+                        {c.cliente_nombre}
+                      </span>
                       <span
-                        className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full ${
-                          cita.estado === "confirmada"
+                        className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                          c.estado === "completada"
                             ? "bg-emerald-500/20 text-emerald-400"
-                            : cita.estado === "cancelada"
+                            : c.estado === "cancelada"
                             ? "bg-red-500/20 text-red-400"
                             : "bg-amber-500/20 text-amber-400"
                         }`}
                       >
-                        {cita.estado || "pendiente"}
+                        {c.estado}
                       </span>
                     </div>
-                    <p className="text-sm text-zinc-400 mt-1">
-                      {cita.servicio} (${cita.precio}) · {fecha} a las {hora}
+                    <p className="text-xs text-zinc-300">
+                      {c.servicio}{" "}
+                      <span className="text-amber-400 font-bold">
+                        (${precio})
+                      </span>
                     </p>
-                    <p className="text-xs text-zinc-500 mt-0.5">
-                      WhatsApp: {cita.cliente_whatsapp}
+                    <p className="text-xs text-zinc-400">
+                      {formatearFechaHora(c.fecha_hora)} • Tel:{" "}
+                      {c.cliente_whatsapp}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => abrirWhatsAppRecordatorio(cita)}
-                      className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-2 rounded-lg"
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={`https://wa.me/${telLimpio}?text=${msgRecordatorio}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 hover:border-zinc-500 text-xs font-semibold"
                     >
-                      Recordatorio
-                    </button>
-                    <button
-                      onClick={() => eliminarCita(cita.id)}
-                      className="bg-zinc-800 hover:bg-red-600 text-zinc-200 text-xs font-bold px-3 py-2 rounded-lg"
-                    >
-                      Eliminar
-                    </button>
+                      WhatsApp
+                    </a>
+
+                    {c.estado !== "completada" && (
+                      <button
+                        type="button"
+                        disabled={actualizandoId === c.id}
+                        onClick={() => cambiarEstado(c.id, "completada")}
+                        className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold"
+                      >
+                        ✓ Atendida
+                      </button>
+                    )}
+
+                    {c.estado !== "cancelada" && (
+                      <button
+                        type="button"
+                        disabled={actualizandoId === c.id}
+                        onClick={() => cambiarEstado(c.id, "cancelada")}
+                        className="px-3 py-2 rounded-xl bg-red-600/80 hover:bg-red-500 disabled:opacity-50 text-white text-xs font-bold"
+                      >
+                        Cancelar
+                      </button>
+                    )}
                   </div>
                 </div>
               );
-            })}
-          </div>
-        )}
-      </section>
+            })
+          )}
+        </div>
+      </div>
     </main>
   );
 }
