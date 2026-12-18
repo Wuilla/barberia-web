@@ -17,7 +17,7 @@ const PRECIOS: Record<string, number> = {
 };
 
 interface Cita {
-  id: number;
+  id: string | number;
   cliente_nombre: string;
   cliente_whatsapp: string;
   servicio: string;
@@ -29,7 +29,9 @@ export default function AdminPage() {
   const [citas, setCitas] = useState<Cita[]>([]);
   const [cargando, setCargando] = useState(true);
   const [filtroFecha, setFiltroFecha] = useState("");
-  const [actualizandoId, setActualizandoId] = useState<number | null>(null);
+  const [actualizandoId, setActualizandoId] = useState<string | number | null>(
+    null
+  );
   const [reseteando, setReseteando] = useState(false);
   const [limites, setLimites] = useState<{
     inicioHoy: number;
@@ -71,7 +73,7 @@ export default function AdminPage() {
     cargarCitas();
   }, [cargarCitas]);
 
-  const cambiarEstado = async (id: number, nuevoEstado: string) => {
+  const cambiarEstado = async (id: string | number, nuevoEstado: string) => {
     setActualizandoId(id);
     const { error } = await supabase
       .from("citas")
@@ -97,7 +99,8 @@ export default function AdminPage() {
     if (!confirmar) return;
 
     setReseteando(true);
-    const { error } = await supabase.from("citas").delete().neq("id", 0);
+    const ids = citas.map((c) => c.id);
+    const { error } = await supabase.from("citas").delete().in("id", ids);
     setReseteando(false);
 
     if (error) {
@@ -114,13 +117,19 @@ export default function AdminPage() {
   const completadas = citas.filter((c) => c.estado === "completada");
 
   const statsHoy = limites
-    ? completadas.filter((c) => new Date(c.fecha_hora).getTime() >= limites.inicioHoy)
+    ? completadas.filter(
+        (c) => new Date(c.fecha_hora).getTime() >= limites.inicioHoy
+      )
     : [];
   const statsSemana = limites
-    ? completadas.filter((c) => new Date(c.fecha_hora).getTime() >= limites.inicioSemana)
+    ? completadas.filter(
+        (c) => new Date(c.fecha_hora).getTime() >= limites.inicioSemana
+      )
     : [];
   const statsMes = limites
-    ? completadas.filter((c) => new Date(c.fecha_hora).getTime() >= limites.inicioMes)
+    ? completadas.filter(
+        (c) => new Date(c.fecha_hora).getTime() >= limites.inicioMes
+      )
     : [];
 
   const sumar = (lista: Cita[]) =>
@@ -155,7 +164,9 @@ export default function AdminPage() {
             <p className="text-amber-500 font-bold tracking-widest text-xs uppercase">
               ✂ Panel de Administración
             </p>
-            <h1 className="text-2xl font-bold mt-1">Control de Citas y Ganancias</h1>
+            <h1 className="text-2xl font-bold mt-1">
+              Control de Citas y Ganancias
+            </h1>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
