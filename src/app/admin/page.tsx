@@ -75,11 +75,7 @@ export default function AdminPage() {
       hour12: true,
     });
 
-    const baseUrl =
-      process.env.NEXT_PUBLIC_URL || "https://barberia-web-sage.vercel.app";
-    const linkConfirmar = `${baseUrl}/confirmar/${cita.id}`;
-
-    const mensaje = `Hola ${cita.cliente_nombre}! Te recordamos tu cita en Barber Studio:\n• Servicio: ${cita.servicio}\n• Fecha: ${fechaTexto}\n• Hora: ${horaTexto}\n\nRevisa o confirma tu cita aquí:\n${linkConfirmar}`;
+    const mensaje = `Hola ${cita.cliente_nombre}! Te recordamos tu cita en Barber Studio:\n• Servicio: ${cita.servicio}\n• Fecha: ${fechaTexto}\n• Hora: ${horaTexto}\n\nPor favor respóndenos con un *SÍ* para confirmar tu asistencia.`;
 
     const url = `https://wa.me/${cita.cliente_whatsapp}?text=${encodeURIComponent(
       mensaje
