@@ -15,21 +15,21 @@ const SERVICIOS = [
 ];
 
 const HORARIOS = [
-  { valor: "08:00", etiqueta: "8:00 AM" },
-  { valor: "09:00", etiqueta: "9:00 AM" },
-  { valor: "10:00", etiqueta: "10:00 AM" },
-  { valor: "11:00", etiqueta: "11:00 AM" },
-  { valor: "12:00", etiqueta: "12:00 PM" },
-  { valor: "13:00", etiqueta: "1:00 PM" },
-  { valor: "14:00", etiqueta: "2:00 PM" },
-  { valor: "15:00", etiqueta: "3:00 PM" },
-  { valor: "16:00", etiqueta: "4:00 PM" },
-  { valor: "17:00", etiqueta: "5:00 PM" },
-  { valor: "18:00", etiqueta: "6:00 PM" },
-  { valor: "19:00", etiqueta: "7:00 PM" },
-  { valor: "20:00", etiqueta: "8:00 PM" },
-  { valor: "21:00", etiqueta: "9:00 PM" },
-  { valor: "22:00", etiqueta: "10:00 PM" },
+  { valor: "08:00", horaNum: 8, etiqueta: "8:00 AM" },
+  { valor: "09:00", horaNum: 9, etiqueta: "9:00 AM" },
+  { valor: "10:00", horaNum: 10, etiqueta: "10:00 AM" },
+  { valor: "11:00", horaNum: 11, etiqueta: "11:00 AM" },
+  { valor: "12:00", horaNum: 12, etiqueta: "12:00 PM" },
+  { valor: "13:00", horaNum: 13, etiqueta: "1:00 PM" },
+  { valor: "14:00", horaNum: 14, etiqueta: "2:00 PM" },
+  { valor: "15:00", horaNum: 15, etiqueta: "3:00 PM" },
+  { valor: "16:00", horaNum: 16, etiqueta: "4:00 PM" },
+  { valor: "17:00", horaNum: 17, etiqueta: "5:00 PM" },
+  { valor: "18:00", horaNum: 18, etiqueta: "6:00 PM" },
+  { valor: "19:00", horaNum: 19, etiqueta: "7:00 PM" },
+  { valor: "20:00", horaNum: 20, etiqueta: "8:00 PM" },
+  { valor: "21:00", horaNum: 21, etiqueta: "9:00 PM" },
+  { valor: "22:00", horaNum: 22, etiqueta: "10:00 PM" },
 ];
 
 const DIAS_SEMANA = ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"];
@@ -61,19 +61,21 @@ interface DiaOpcion {
 export default function HomePage() {
   const [servicioIdx, setServicioIdx] = useState(0);
   const [dias, setDias] = useState<DiaOpcion[]>([]);
+  const [hoyISO, setHoyISO] = useState("");
+  const [horaActual, setHoraActual] = useState<number>(0);
   const [fecha, setFecha] = useState("");
-  const [hora, setHora] = useState("08:00");
+  const [hora, setHora] = useState("");
   const [nombre, setNombre] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
-    const hoy = new Date();
+    const ahora = new Date();
     const lista: DiaOpcion[] = [];
 
     for (let i = 0; i < 7; i++) {
-      const d = new Date(hoy);
-      d.setDate(hoy.getDate() + i);
+      const d = new Date(ahora);
+      d.setDate(ahora.getDate() + i);
       const yyyy = d.getFullYear();
       const mm = String(d.getMonth() + 1).padStart(2, "0");
       const dd = String(d.getDate()).padStart(2, "0");
@@ -88,15 +90,44 @@ export default function HomePage() {
       });
     }
 
+    const hoy = lista[0].fechaISO;
+    const hActual = ahora.getHours();
+
     setDias(lista);
-    setFecha(lista[0].fechaISO);
+    setHoyISO(hoy);
+    setHoraActual(hActual);
+    setFecha(hoy);
+
+    const primerasDisponibles = HORARIOS.filter((h) => h.horaNum > hActual);
+    setHora(primerasDisponibles.length > 0 ? primerasDisponibles[0].valor : "");
   }, []);
+
+  const horariosDisponibles =
+    fecha === hoyISO
+      ? HORARIOS.filter((h) => h.horaNum > horaActual)
+      : HORARIOS;
+
+  const handleSeleccionarFecha = (nuevaFecha: string) => {
+    setFecha(nuevaFecha);
+    const disponibles =
+      nuevaFecha === hoyISO
+        ? HORARIOS.filter((h) => h.horaNum > horaActual)
+        : HORARIOS;
+
+    if (disponibles.length > 0) {
+      if (!disponibles.some((h) => h.valor === hora)) {
+        setHora(disponibles[0].valor);
+      }
+    } else {
+      setHora("");
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!nombre.trim() || !whatsapp.trim() || !fecha || !hora) {
-      alert("Por favor completa todos los campos.");
+      alert("Por favor completa todos los campos y elige una hora disponible.");
       return;
     }
 
@@ -218,7 +249,7 @@ export default function HomePage() {
                       <button
                         key={d.fechaISO}
                         type="button"
-                        onClick={() => setFecha(d.fechaISO)}
+                        onClick={() => handleSeleccionarFecha(d.fechaISO)}
                         className={`py-2.5 px-2 rounded-xl border text-center transition ${
                           activo
                             ? "bg-amber-500 text-zinc-950 border-amber-500 font-bold"
@@ -242,25 +273,31 @@ export default function HomePage() {
                 <p className="text-xs text-zinc-400 mb-3">
                   Horas libres (bloques de 1 hora)
                 </p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {HORARIOS.map((h) => {
-                    const activo = hora === h.valor;
-                    return (
-                      <button
-                        key={h.valor}
-                        type="button"
-                        onClick={() => setHora(h.valor)}
-                        className={`py-2.5 px-3 rounded-xl border text-xs font-semibold transition ${
-                          activo
-                            ? "bg-amber-500 text-zinc-950 border-amber-500"
-                            : "bg-zinc-950 text-zinc-200 border-zinc-800 hover:border-zinc-600"
-                        }`}
-                      >
-                        {h.etiqueta}
-                      </button>
-                    );
-                  })}
-                </div>
+                {horariosDisponibles.length === 0 ? (
+                  <p className="text-xs text-amber-400 bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-center">
+                    Ya no quedan horas disponibles para hoy. Selecciona mañana u otro día.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {horariosDisponibles.map((h) => {
+                      const activo = hora === h.valor;
+                      return (
+                        <button
+                          key={h.valor}
+                          type="button"
+                          onClick={() => setHora(h.valor)}
+                          className={`py-2.5 px-3 rounded-xl border text-xs font-semibold transition ${
+                            activo
+                              ? "bg-amber-500 text-zinc-950 border-amber-500"
+                              : "bg-zinc-950 text-zinc-200 border-zinc-800 hover:border-zinc-600"
+                          }`}
+                        >
+                          {h.etiqueta}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           </section>
@@ -303,7 +340,7 @@ export default function HomePage() {
 
           <button
             type="submit"
-            disabled={guardando}
+            disabled={guardando || !hora}
             className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 font-bold py-3.5 rounded-xl transition text-sm"
           >
             {guardando ? "Agendando..." : "Confirmar Reserva"}
