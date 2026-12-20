@@ -217,6 +217,14 @@ export default function HomePage() {
       return;
     }
 
+    const soloNumeros = whatsapp.replace(/\D/g, "");
+    if (soloNumeros.length !== 11 || !soloNumeros.startsWith("0")) {
+      alert(
+        "Por favor ingresa tu número de WhatsApp completo de 11 dígitos (ej. 04121234567)."
+      );
+      return;
+    }
+
     setGuardando(true);
 
     const { data: configActual } = await supabase
@@ -249,12 +257,11 @@ export default function HomePage() {
     }
 
     const servicioSeleccionado = SERVICIOS[servicioIdx];
-    const numeroLimpio = whatsapp.replace(/\D/g, "");
 
     const { error } = await supabase.from("citas").insert([
       {
         cliente_nombre: nombre.trim(),
-        cliente_whatsapp: numeroLimpio,
+        cliente_whatsapp: soloNumeros,
         servicio: servicioSeleccionado.nombre,
         duracion_minutos: 60,
         fecha_hora: fechaHoraISO,
@@ -477,14 +484,20 @@ export default function HomePage() {
 
               <div>
                 <label className="block text-xs text-zinc-400 mb-1.5">
-                  WhatsApp (para confirmar)
+                  WhatsApp (11 dígitos)
                 </label>
                 <input
                   type="tel"
                   required
+                  maxLength={11}
                   placeholder="Ej. 04121234567"
                   value={whatsapp}
-                  onChange={(e) => setWhatsapp(e.target.value)}
+                  onChange={(e) => {
+                    const soloDigitos = e.target.value
+                      .replace(/\D/g, "")
+                      .slice(0, 11);
+                    setWhatsapp(soloDigitos);
+                  }}
                   className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm text-zinc-100 focus:outline-none focus:border-amber-500"
                 />
               </div>
