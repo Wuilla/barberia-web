@@ -331,7 +331,12 @@ export default function AdminPage() {
           ) : (
             citasFiltradas.map((c) => {
               const precio = obtenerPrecio(c.servicio);
-              const telLimpio = c.cliente_whatsapp.replace(/\D/g, "");
+              let telLimpio = c.cliente_whatsapp.replace(/\D/g, "");
+              if (telLimpio.startsWith("0")) {
+                telLimpio = "58" + telLimpio.slice(1);
+              } else if (telLimpio.length === 10 && !telLimpio.startsWith("58")) {
+                telLimpio = "58" + telLimpio;
+              }
               const msgRecordatorio = encodeURIComponent(
                 `Hola ${c.cliente_nombre}! Te recuerdo tu cita en Barber Studio (${formatearFechaHora(
                   c.fecha_hora
