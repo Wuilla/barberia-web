@@ -49,7 +49,16 @@ export default function AdminPage() {
       .order("fecha_hora", { ascending: true });
 
     if (!error && data) {
-      setCitas(data);
+      // Limpieza automática: si hay citas canceladas en la base de datos, se borran solas
+      const canceladasIds = data
+        .filter((c) => c.estado === "cancelada")
+        .map((c) => c.id);
+
+      if (canceladasIds.length > 0) {
+        await supabase.from("citas").delete().in("id", canceladasIds);
+      }
+
+      setCitas(data.filter((c) => c.estado !== "cancelada"));
     }
     if (!silencioso) setCargando(false);
   }, []);
@@ -138,6 +147,21 @@ export default function AdminPage() {
 
   const cambiarEstado = async (id: string | number, nuevoEstado: string) => {
     setActualizandoId(id);
+
+    // Si se cancela, se elimina automáticamente de Supabase y del panel
+    if (nuevoEstado === "cancelada") {
+      const { error } = await supabase.from("citas").delete().eq("id", id);
+      setActualizandoId(null);
+
+      if (error) {
+        alert("Error al cancelar la cita: " + error.message);
+        return;
+      }
+
+      setCitas((prev) => prev.filter((c) => c.id !== id));
+      return;
+    }
+
     const { error } = await supabase
       .from("citas")
       .update({ estado: nuevoEstado })
@@ -357,8 +381,6 @@ export default function AdminPage() {
                         className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
                           c.estado === "completada"
                             ? "bg-emerald-500/20 text-emerald-400"
-                            : c.estado === "cancelada"
-                            ? "bg-red-500/20 text-red-400"
                             : "bg-amber-500/20 text-amber-400"
                         }`}
                       >
@@ -398,16 +420,14 @@ export default function AdminPage() {
                       </button>
                     )}
 
-                    {c.estado !== "cancelada" && (
-                      <button
-                        type="button"
-                        disabled={actualizandoId === c.id}
-                        onClick={() => cambiarEstado(c.id, "cancelada")}
-                        className="px-3 py-2 rounded-xl bg-red-600/80 hover:bg-red-500 disabled:opacity-50 text-white text-xs font-bold"
-                      >
-                        Cancelar
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      disabled={actualizandoId === c.id}
+                      onClick={() => cambiarEstado(c.id, "cancelada")}
+                      className="px-3 py-2 rounded-xl bg-red-600/80 hover:bg-red-500 disabled:opacity-50 text-white text-xs font-bold"
+                    >
+                      Cancelar
+                    </button>
                   </div>
                 </div>
               );
