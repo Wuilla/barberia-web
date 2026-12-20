@@ -422,9 +422,6 @@ export default function HomePage() {
               </div>
 
               <div>
-                <p className="text-xs text-zinc-400 mb-3">
-                  Horas libres (actualización en tiempo real)
-                </p>
                 {cargandoHoras ? (
                   <p className="text-xs text-zinc-400 bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-center">
                     Cargando disponibilidad...
