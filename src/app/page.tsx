@@ -67,6 +67,7 @@ export default function HomePage() {
   const [hora, setHora] = useState("");
   const [horasOcupadas, setHorasOcupadas] = useState<string[]>([]);
   const [cargandoHoras, setCargandoHoras] = useState(false);
+  const [citasAbiertas, setCitasAbiertas] = useState(true);
   const [nombre, setNombre] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [guardando, setGuardando] = useState(false);
@@ -103,42 +104,85 @@ export default function HomePage() {
     setFecha(hoy);
   }, []);
 
-  const cargarHorasOcupadas = useCallback(async (fechaSeleccionada: string) => {
-    if (!fechaSeleccionada) return;
-    setCargandoHoras(true);
-
-    const inicioDia = new Date(`${fechaSeleccionada}T00:00:00`).toISOString();
-    const finDia = new Date(`${fechaSeleccionada}T23:59:59`).toISOString();
-
+  const cargarEstadoAgenda = useCallback(async () => {
     const { data, error } = await supabase
-      .from("citas")
-      .select("fecha_hora, estado")
-      .gte("fecha_hora", inicioDia)
-      .lte("fecha_hora", finDia);
+      .from("configuracion")
+      .select("citas_abiertas")
+      .eq("id", 1)
+      .single();
 
-    if (error || !data) {
-      setHorasOcupadas([]);
-      setCargandoHoras(false);
-      return;
+    if (!error && data) {
+      setCitasAbiertas(Boolean(data.citas_abiertas));
     }
-
-    const ocupadas = data
-      .filter((c) => c.estado !== "cancelada")
-      .map((c) => {
-        const d = new Date(c.fecha_hora);
-        const hh = String(d.getHours()).padStart(2, "0");
-        return `${hh}:00`;
-      });
-
-    setHorasOcupadas(ocupadas);
-    setCargandoHoras(false);
   }, []);
 
+  const cargarHorasOcupadas = useCallback(
+    async (fechaSeleccionada: string, silencioso = false) => {
+      if (!fechaSeleccionada) return;
+      if (!silencioso) setCargandoHoras(true);
+
+      const inicioDia = new Date(`${fechaSeleccionada}T00:00:00`).toISOString();
+      const finDia = new Date(`${fechaSeleccionada}T23:59:59`).toISOString();
+
+      const { data, error } = await supabase
+        .from("citas")
+        .select("fecha_hora, estado")
+        .gte("fecha_hora", inicioDia)
+        .lte("fecha_hora", finDia);
+
+      if (!error && data) {
+        const ocupadas = data
+          .filter((c) => c.estado !== "cancelada")
+          .map((c) => {
+            const d = new Date(c.fecha_hora);
+            const hh = String(d.getHours()).padStart(2, "0");
+            return `${hh}:00`;
+          });
+        setHorasOcupadas(ocupadas);
+      }
+
+      if (!silencioso) setCargandoHoras(false);
+    },
+    []
+  );
+
   useEffect(() => {
+    cargarEstadoAgenda();
     if (fecha) {
       cargarHorasOcupadas(fecha);
     }
-  }, [fecha, cargarHorasOcupadas]);
+  }, [fecha, cargarHorasOcupadas, cargarEstadoAgenda]);
+
+  useEffect(() => {
+    const canal = supabase
+      .channel("cambios-barberia")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "citas" },
+        () => {
+          if (fecha) cargarHorasOcupadas(fecha, true);
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "configuracion" },
+        () => {
+          cargarEstadoAgenda();
+        }
+      )
+      .subscribe();
+
+    const intervalo = setInterval(() => {
+      setHoraActual(new Date().getHours());
+      cargarEstadoAgenda();
+      if (fecha) cargarHorasOcupadas(fecha, true);
+    }, 15000);
+
+    return () => {
+      supabase.removeChannel(canal);
+      clearInterval(intervalo);
+    };
+  }, [fecha, cargarHorasOcupadas, cargarEstadoAgenda]);
 
   const horariosDisponibles = HORARIOS.filter((h) => {
     const yaPaso = fecha === hoyISO && h.horaNum <= horaActual;
@@ -163,21 +207,49 @@ export default function HomePage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    if (!citasAbiertas) {
+      alert("El barbero pausó la toma de citas temporalmente.");
+      return;
+    }
+
     if (!nombre.trim() || !whatsapp.trim() || !fecha || !hora) {
       alert("Por favor completa todos los campos y elige una hora disponible.");
       return;
     }
 
-    if (horasOcupadas.includes(hora)) {
-      alert("Esa hora ya fue reservada. Por favor elige otra.");
-      cargarHorasOcupadas(fecha);
+    setGuardando(true);
+
+    const { data: configActual } = await supabase
+      .from("configuracion")
+      .select("citas_abiertas")
+      .eq("id", 1)
+      .single();
+
+    if (configActual && !configActual.citas_abiertas) {
+      setCitasAbiertas(false);
+      setGuardando(false);
+      alert("Lo sentimos, el barbero acaba de pausar la toma de citas.");
       return;
     }
 
-    setGuardando(true);
+    const fechaHoraISO = new Date(`${fecha}T${hora}:00`).toISOString();
+    const { data: existentes } = await supabase
+      .from("citas")
+      .select("id, estado")
+      .eq("fecha_hora", fechaHoraISO);
+
+    const yaOcupada = (existentes || []).some((c) => c.estado !== "cancelada");
+    if (yaOcupada) {
+      setGuardando(false);
+      await cargarHorasOcupadas(fecha, true);
+      alert(
+        "¡Esa hora se acaba de ocupar hace un momento! Por favor elige otra hora disponible."
+      );
+      return;
+    }
+
     const servicioSeleccionado = SERVICIOS[servicioIdx];
     const numeroLimpio = whatsapp.replace(/\D/g, "");
-    const fechaHoraISO = new Date(`${fecha}T${hora}:00`).toISOString();
 
     const { error } = await supabase.from("citas").insert([
       {
@@ -222,7 +294,7 @@ export default function HomePage() {
 
     setNombre("");
     setWhatsapp("");
-    await cargarHorasOcupadas(fecha);
+    await cargarHorasOcupadas(fecha, true);
     alert("¡Cita agendada! Se abrirá WhatsApp para confirmar con el barbero.");
   };
 
@@ -241,8 +313,19 @@ export default function HomePage() {
           </p>
         </div>
 
+        {!citasAbiertas && (
+          <div className="mb-6 bg-red-950/60 border border-red-700 rounded-2xl p-4 text-center">
+            <p className="text-sm font-bold text-red-300">
+              ⛔ La toma de citas está pausada temporalmente
+            </p>
+            <p className="text-xs text-red-200/80 mt-1">
+              El barbero cerró la agenda por el momento. Intenta de nuevo más
+              tarde.
+            </p>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* 1. ELIGE EL SERVICIO */}
           <section>
             <h2 className="text-xs font-bold text-amber-500 tracking-wider uppercase mb-3">
               1. ELIGE EL SERVICIO
@@ -278,7 +361,6 @@ export default function HomePage() {
             </div>
           </section>
 
-          {/* 2. FECHA Y HORA DISPONIBLE */}
           <section>
             <h2 className="text-xs font-bold text-amber-500 tracking-wider uppercase mb-3">
               2. FECHA Y HORA DISPONIBLE
@@ -341,7 +423,7 @@ export default function HomePage() {
 
               <div>
                 <p className="text-xs text-zinc-400 mb-3">
-                  Horas libres (bloques de 1 hora)
+                  Horas libres (actualización en tiempo real)
                 </p>
                 {cargandoHoras ? (
                   <p className="text-xs text-zinc-400 bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-center">
@@ -377,7 +459,6 @@ export default function HomePage() {
             </div>
           </section>
 
-          {/* 3. DATOS PARA CONFIRMAR CITA */}
           <section>
             <h2 className="text-xs font-bold text-amber-500 tracking-wider uppercase mb-3">
               3. DATOS PARA CONFIRMAR CITA
@@ -415,10 +496,14 @@ export default function HomePage() {
 
           <button
             type="submit"
-            disabled={guardando || cargandoHoras || !hora}
+            disabled={!citasAbiertas || guardando || cargandoHoras || !hora}
             className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 font-bold py-3.5 rounded-xl transition text-sm"
           >
-            {guardando ? "Agendando..." : "Confirmar Reserva"}
+            {!citasAbiertas
+              ? "Citas pausadas"
+              : guardando
+              ? "Verificando y agendando..."
+              : "Confirmar Reserva"}
           </button>
         </form>
       </div>

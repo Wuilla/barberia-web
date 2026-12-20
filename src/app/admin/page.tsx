@@ -33,14 +33,16 @@ export default function AdminPage() {
     null
   );
   const [reseteando, setReseteando] = useState(false);
+  const [citasAbiertas, setCitasAbiertas] = useState(true);
+  const [cambiandoAgenda, setCambiandoAgenda] = useState(false);
   const [limites, setLimites] = useState<{
     inicioHoy: number;
     inicioSemana: number;
     inicioMes: number;
   } | null>(null);
 
-  const cargarCitas = useCallback(async () => {
-    setCargando(true);
+  const cargarCitas = useCallback(async (silencioso = false) => {
+    if (!silencioso) setCargando(true);
     const { data, error } = await supabase
       .from("citas")
       .select("id, cliente_nombre, cliente_whatsapp, servicio, fecha_hora, estado")
@@ -49,7 +51,19 @@ export default function AdminPage() {
     if (!error && data) {
       setCitas(data);
     }
-    setCargando(false);
+    if (!silencioso) setCargando(false);
+  }, []);
+
+  const cargarEstadoAgenda = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("configuracion")
+      .select("citas_abiertas")
+      .eq("id", 1)
+      .single();
+
+    if (!error && data) {
+      setCitasAbiertas(Boolean(data.citas_abiertas));
+    }
   }, []);
 
   useEffect(() => {
@@ -71,7 +85,56 @@ export default function AdminPage() {
     });
 
     cargarCitas();
-  }, [cargarCitas]);
+    cargarEstadoAgenda();
+  }, [cargarCitas, cargarEstadoAgenda]);
+
+  useEffect(() => {
+    const canal = supabase
+      .channel("cambios-admin")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "citas" },
+        () => {
+          cargarCitas(true);
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "configuracion" },
+        () => {
+          cargarEstadoAgenda();
+        }
+      )
+      .subscribe();
+
+    const intervalo = setInterval(() => {
+      cargarCitas(true);
+      cargarEstadoAgenda();
+    }, 15000);
+
+    return () => {
+      supabase.removeChannel(canal);
+      clearInterval(intervalo);
+    };
+  }, [cargarCitas, cargarEstadoAgenda]);
+
+  const alternarAgenda = async () => {
+    setCambiandoAgenda(true);
+    const nuevoEstado = !citasAbiertas;
+    const { error } = await supabase
+      .from("configuracion")
+      .update({ citas_abiertas: nuevoEstado })
+      .eq("id", 1);
+
+    setCambiandoAgenda(false);
+
+    if (error) {
+      alert("Error al cambiar el estado de la agenda: " + error.message);
+      return;
+    }
+
+    setCitasAbiertas(nuevoEstado);
+  };
 
   const cambiarEstado = async (id: string | number, nuevoEstado: string) => {
     setActualizandoId(id);
@@ -171,10 +234,26 @@ export default function AdminPage() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={cargarCitas}
+              disabled={cambiandoAgenda}
+              onClick={alternarAgenda}
+              className={`px-4 py-2 rounded-xl text-xs font-bold border transition disabled:opacity-50 ${
+                citasAbiertas
+                  ? "bg-emerald-950/60 border-emerald-700 text-emerald-300 hover:bg-emerald-900"
+                  : "bg-red-950/60 border-red-700 text-red-300 hover:bg-red-900"
+              }`}
+            >
+              {cambiandoAgenda
+                ? "Cambiando..."
+                : citasAbiertas
+                ? "🟢 Recibiendo citas (Pausar)"
+                : "🔴 Citas pausadas (Reanudar)"}
+            </button>
+            <button
+              type="button"
+              onClick={() => cargarCitas(false)}
               className="bg-zinc-900 border border-zinc-800 hover:border-zinc-600 px-4 py-2 rounded-xl text-xs font-semibold"
             >
-              ↻ Actualizar lista
+              ↻ Actualizar
             </button>
             <button
               type="button"
@@ -187,7 +266,6 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* Resumen de ganancias */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
             <p className="text-xs text-zinc-400">Hoy (atendidas)</p>
@@ -220,7 +298,6 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* Filtro por fecha */}
         <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <label className="text-xs text-zinc-400">Filtrar por día:</label>
@@ -242,7 +319,6 @@ export default function AdminPage() {
           )}
         </div>
 
-        {/* Lista de citas */}
         <div className="space-y-3">
           {cargando ? (
             <p className="text-sm text-zinc-400 text-center py-8">
