@@ -109,7 +109,9 @@ export default function AdminPage() {
       .single();
 
     if (!error && data) {
-      setDiasPausados(Array.isArray(data.dias_pausados) ? data.dias_pausados : []);
+      setDiasPausados(
+        Array.isArray(data.dias_pausados) ? data.dias_pausados : []
+      );
       setHorariosPorDia(
         data.horarios_por_dia && typeof data.horarios_por_dia === "object"
           ? data.horarios_por_dia
@@ -175,7 +177,7 @@ export default function AdminPage() {
 
   const alternarPausaDia = async () => {
     if (!diaActualSeleccionado) {
-      alert("Primero selecciona un día en el filtro de fecha.");
+      alert("Primero selecciona un día.");
       return;
     }
     setGuardandoConfig(true);
@@ -228,7 +230,7 @@ export default function AdminPage() {
     setHorariosPorDia(nuevoMapa);
   };
 
-  // Apartar o liberar una hora puntual (usa estado "pendiente" para respetar el CHECK de Supabase)
+  // Apartar o liberar una hora puntual
   const alternarBloqueoHora = async (horaValor: string) => {
     if (!diaActualSeleccionado) return;
     const fechaHoraISO = new Date(
@@ -399,29 +401,6 @@ export default function AdminPage() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              disabled={guardandoConfig || !diaActualSeleccionado}
-              onClick={alternarPausaDia}
-              className={`px-4 py-2 rounded-xl text-xs font-bold border transition disabled:opacity-50 ${
-                diaEstaPausado
-                  ? "bg-red-950/60 border-red-700 text-red-300 hover:bg-red-900"
-                  : "bg-emerald-950/60 border-emerald-700 text-emerald-300 hover:bg-emerald-900"
-              }`}
-            >
-              {guardandoConfig
-                ? "Guardando..."
-                : diaEstaPausado
-                ? `🔴 Día pausado (Reactivar)`
-                : `🟢 Pausar solo este día`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setMostrarControlHorario(!mostrarControlHorario)}
-              className="bg-zinc-900 border border-zinc-800 hover:border-amber-500 px-4 py-2 rounded-xl text-xs font-semibold text-amber-400"
-            >
-              ⏰ Horarios y apartados
-            </button>
-            <button
-              type="button"
               onClick={() => cargarCitas(false)}
               className="bg-zinc-900 border border-zinc-800 hover:border-zinc-600 px-4 py-2 rounded-xl text-xs font-semibold"
             >
@@ -438,89 +417,151 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* Panel desplegable de Horarios y apartados */}
-        {mostrarControlHorario && diaActualSeleccionado && (
-          <div className="bg-zinc-900 border border-amber-500/40 rounded-2xl p-4 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <p className="text-sm font-bold text-amber-400">
-                ¿Qué horario vas a trabajar el {diaActualSeleccionado}?
-              </p>
-              <div className="flex items-center gap-2 text-xs">
-                <label className="text-zinc-400">De:</label>
-                <select
-                  value={horarioActualDia.inicio}
-                  onChange={(e) =>
-                    guardarHorarioDia(
-                      Number(e.target.value),
-                      horarioActualDia.fin
-                    )
-                  }
-                  className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100"
-                >
-                  {HORARIOS.map((h) => (
-                    <option key={h.horaNum} value={h.horaNum}>
-                      {h.etiqueta}
-                    </option>
-                  ))}
-                </select>
-                <label className="text-zinc-400">a:</label>
-                <select
-                  value={horarioActualDia.fin}
-                  onChange={(e) =>
-                    guardarHorarioDia(
-                      horarioActualDia.inicio,
-                      Number(e.target.value)
-                    )
-                  }
-                  className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100"
-                >
-                  {HORARIOS.map((h) => (
-                    <option key={h.horaNum} value={h.horaNum}>
-                      {h.etiqueta}
-                    </option>
-                  ))}
-                </select>
-              </div>
+        {/* Acordeón desplegable de Horarios y apartados */}
+        <div className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setMostrarControlHorario(!mostrarControlHorario)}
+            className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-zinc-800/50 transition"
+          >
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-bold text-amber-400">
+                ⏰ Horarios y apartados
+              </span>
+              {diaActualSeleccionado && (
+                <span className="text-xs text-zinc-400">
+                  ({diaActualSeleccionado})
+                </span>
+              )}
+              {diaEstaPausado && (
+                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-red-500/20 text-red-300">
+                  Pausado
+                </span>
+              )}
             </div>
+            <span className="text-zinc-400 text-xs font-bold">
+              {mostrarControlHorario ? "▲ Ocultar" : "▼ Abrir"}
+            </span>
+          </button>
 
-            <div>
-              <p className="text-xs text-zinc-400 mb-2">
-                Toca una hora si quieres apartarla o bloquearla:
-              </p>
-              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                {HORARIOS.filter(
-                  (h) =>
-                    h.horaNum >= horarioActualDia.inicio &&
-                    h.horaNum <= horarioActualDia.fin
-                ).map((h) => {
-                  const fechaHoraISO = new Date(
-                    `${diaActualSeleccionado}T${h.valor}:00`
-                  ).toISOString();
-                  const bloqueada = citas.some(
-                    (c) =>
-                      new Date(c.fecha_hora).getTime() ===
-                        new Date(fechaHoraISO).getTime() &&
-                      c.servicio === "BLOQUEADO"
-                  );
-                  return (
-                    <button
-                      key={h.valor}
-                      type="button"
-                      onClick={() => alternarBloqueoHora(h.valor)}
-                      className={`py-2 rounded-xl border text-xs font-semibold transition ${
-                        bloqueada
-                          ? "bg-red-900/60 border-red-600 text-red-200"
-                          : "bg-zinc-950 border-zinc-800 text-zinc-300 hover:border-amber-500"
-                      }`}
-                    >
-                      {bloqueada ? `🔒 ${h.etiqueta}` : h.etiqueta}
-                    </button>
-                  );
-                })}
+          {mostrarControlHorario && (
+            <div className="px-4 pb-4 pt-2 border-t border-zinc-800 space-y-4">
+              {/* Selector de día y pausa adentro */}
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <label className="text-xs text-zinc-400">Elegir día:</label>
+                  <input
+                    type="date"
+                    value={filtroFecha}
+                    onChange={(e) => setFiltroFecha(e.target.value)}
+                    className="bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={guardandoConfig || !diaActualSeleccionado}
+                  onClick={alternarPausaDia}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold border transition disabled:opacity-50 ${
+                    diaEstaPausado
+                      ? "bg-red-950/60 border-red-700 text-red-300 hover:bg-red-900"
+                      : "bg-emerald-950/60 border-emerald-700 text-emerald-300 hover:bg-emerald-900"
+                  }`}
+                >
+                  {guardandoConfig
+                    ? "Guardando..."
+                    : diaEstaPausado
+                    ? "🔴 Día pausado (Reactivar)"
+                    : "🟢 Pausar solo este día"}
+                </button>
               </div>
+
+              {/* Horario de trabajo */}
+              {diaActualSeleccionado && (
+                <>
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t border-zinc-800/80">
+                    <p className="text-xs font-bold text-zinc-200">
+                      ¿Qué horario vas a trabajar el {diaActualSeleccionado}?
+                    </p>
+                    <div className="flex items-center gap-2 text-xs">
+                      <label className="text-zinc-400">De:</label>
+                      <select
+                        value={horarioActualDia.inicio}
+                        onChange={(e) =>
+                          guardarHorarioDia(
+                            Number(e.target.value),
+                            horarioActualDia.fin
+                          )
+                        }
+                        className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100"
+                      >
+                        {HORARIOS.map((h) => (
+                          <option key={h.horaNum} value={h.horaNum}>
+                            {h.etiqueta}
+                          </option>
+                        ))}
+                      </select>
+                      <label className="text-zinc-400">a:</label>
+                      <select
+                        value={horarioActualDia.fin}
+                        onChange={(e) =>
+                          guardarHorarioDia(
+                            horarioActualDia.inicio,
+                            Number(e.target.value)
+                          )
+                        }
+                        className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100"
+                      >
+                        {HORARIOS.map((h) => (
+                          <option key={h.horaNum} value={h.horaNum}>
+                            {h.etiqueta}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Botones para apartar o liberar horas */}
+                  <div>
+                    <p className="text-xs text-zinc-400 mb-2">
+                      Toca una hora si quieres apartarla o bloquearla:
+                    </p>
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                      {HORARIOS.filter(
+                        (h) =>
+                          h.horaNum >= horarioActualDia.inicio &&
+                          h.horaNum <= horarioActualDia.fin
+                      ).map((h) => {
+                        const fechaHoraISO = new Date(
+                          `${diaActualSeleccionado}T${h.valor}:00`
+                        ).toISOString();
+                        const bloqueada = citas.some(
+                          (c) =>
+                            new Date(c.fecha_hora).getTime() ===
+                              new Date(fechaHoraISO).getTime() &&
+                            c.servicio === "BLOQUEADO"
+                        );
+                        return (
+                          <button
+                            key={h.valor}
+                            type="button"
+                            onClick={() => alternarBloqueoHora(h.valor)}
+                            className={`py-2 rounded-xl border text-xs font-semibold transition ${
+                              bloqueada
+                                ? "bg-red-900/60 border-red-600 text-red-200"
+                                : "bg-zinc-950 border-zinc-800 text-zinc-300 hover:border-amber-500"
+                            }`}
+                          >
+                            {bloqueada ? `🔒 ${h.etiqueta}` : h.etiqueta}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
