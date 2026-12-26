@@ -70,7 +70,7 @@ export default function AdminPage() {
   const [pestana, setPestana] = useState<"pendientes" | "historial">(
     "pendientes"
   );
-  const [ahoraMs, setAhoraMs] = useState(Date.now());
+  const [ahoraMs, setAhoraMs] = useState<number>(0);
 
   const [limites, setLimites] = useState<{
     inicioHoy: number;
@@ -136,6 +136,7 @@ export default function AdminPage() {
       inicioMes: inicioMes.getTime(),
     });
 
+    setAhoraMs(Date.now());
     cargarCitas();
     cargarConfig();
   }, [cargarCitas, cargarConfig]);
