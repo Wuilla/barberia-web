@@ -228,7 +228,7 @@ export default function AdminPage() {
     setHorariosPorDia(nuevoMapa);
   };
 
-  // Bloquear o desbloquear una hora puntual (Cliente VIP / Apartado)
+  // Apartar o liberar una hora puntual (usa estado "pendiente" para respetar el CHECK de Supabase)
   const alternarBloqueoHora = async (horaValor: string) => {
     if (!diaActualSeleccionado) return;
     const fechaHoraISO = new Date(
@@ -249,12 +249,12 @@ export default function AdminPage() {
 
     const { error } = await supabase.from("citas").insert([
       {
-        cliente_nombre: "Horario Apartado (VIP)",
+        cliente_nombre: "Hora apartada",
         cliente_whatsapp: "00000000000",
         servicio: "BLOQUEADO",
         duracion_minutos: 60,
         fecha_hora: fechaHoraISO,
-        estado: "bloqueado",
+        estado: "pendiente",
       },
     ]);
 
@@ -320,8 +320,10 @@ export default function AdminPage() {
 
   const obtenerPrecio = (servicio: string) => PRECIOS[servicio] ?? 0;
 
-  // Estadísticas (excluyen bloqueos VIP)
-  const completadas = citas.filter((c) => c.estado === "completada");
+  // Estadísticas (excluyen horas apartadas)
+  const completadas = citas.filter(
+    (c) => c.estado === "completada" && c.servicio !== "BLOQUEADO"
+  );
 
   const statsHoy = limites
     ? completadas.filter(
@@ -356,14 +358,14 @@ export default function AdminPage() {
   // Separación automática después de 2 minutos (120000 ms)
   const DOS_MINUTOS = 2 * 60 * 1000;
   const citasPendientes = citasDelDia.filter((c) => {
-    if (c.estado === "bloqueado") return true;
+    if (c.servicio === "BLOQUEADO") return true;
     if (c.estado !== "completada") return true;
     const tComp = c.completada_en ? new Date(c.completada_en).getTime() : 0;
     return ahoraMs - tComp < DOS_MINUTOS;
   });
 
   const citasHistorial = citasDelDia.filter((c) => {
-    if (c.estado !== "completada") return false;
+    if (c.estado !== "completada" || c.servicio === "BLOQUEADO") return false;
     const tComp = c.completada_en ? new Date(c.completada_en).getTime() : 0;
     return ahoraMs - tComp >= DOS_MINUTOS;
   });
@@ -416,7 +418,7 @@ export default function AdminPage() {
               onClick={() => setMostrarControlHorario(!mostrarControlHorario)}
               className="bg-zinc-900 border border-zinc-800 hover:border-amber-500 px-4 py-2 rounded-xl text-xs font-semibold text-amber-400"
             >
-              ⏰ Horario / VIP
+              ⏰ Horarios y apartados
             </button>
             <button
               type="button"
@@ -436,12 +438,12 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* Panel desplegable de Horario personalizado + Bloqueo VIP */}
+        {/* Panel desplegable de Horarios y apartados */}
         {mostrarControlHorario && diaActualSeleccionado && (
           <div className="bg-zinc-900 border border-amber-500/40 rounded-2xl p-4 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <p className="text-sm font-bold text-amber-400">
-                Configurar día: {diaActualSeleccionado}
+                ¿Qué horario vas a trabajar el {diaActualSeleccionado}?
               </p>
               <div className="flex items-center gap-2 text-xs">
                 <label className="text-zinc-400">De:</label>
@@ -483,7 +485,7 @@ export default function AdminPage() {
 
             <div>
               <p className="text-xs text-zinc-400 mb-2">
-                Toca una hora para apartarla / bloquearla (Cliente VIP):
+                Toca una hora si quieres apartarla o bloquearla:
               </p>
               <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                 {HORARIOS.filter(
