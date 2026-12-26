@@ -230,16 +230,29 @@ export default function AdminPage() {
     setHorariosPorDia(nuevoMapa);
   };
 
-  // Apartar o liberar una hora puntual
+  // Apartar o liberar una hora puntual (evita bloquear horas con citas reales)
   const alternarBloqueoHora = async (horaValor: string) => {
     if (!diaActualSeleccionado) return;
     const fechaHoraISO = new Date(
       `${diaActualSeleccionado}T${horaValor}:00`
     ).toISOString();
+    const targetMs = new Date(fechaHoraISO).getTime();
+
+    const citaCliente = citas.find(
+      (c) =>
+        new Date(c.fecha_hora).getTime() === targetMs &&
+        c.servicio !== "BLOQUEADO" &&
+        c.estado !== "cancelada"
+    );
+
+    if (citaCliente) {
+      alert("Esa hora ya está reservada por un cliente y no se puede bloquear.");
+      return;
+    }
 
     const bloqueoExistente = citas.find(
       (c) =>
-        new Date(c.fecha_hora).getTime() === new Date(fechaHoraISO).getTime() &&
+        new Date(c.fecha_hora).getTime() === targetMs &&
         c.servicio === "BLOQUEADO"
     );
 
@@ -356,6 +369,21 @@ export default function AdminPage() {
         return `${yyyy}-${mm}-${dd}` === filtroFecha;
       })
     : citas;
+
+  // Horas que se muestran en la cuadrícula para apartar (oculta las ya reservadas por clientes)
+  const horasParaApartar = HORARIOS.filter((h) => {
+    if (h.horaNum < horarioActualDia.inicio || h.horaNum > horarioActualDia.fin) {
+      return false;
+    }
+    const targetMs = new Date(`${diaActualSeleccionado}T${h.valor}:00`).getTime();
+    const tieneCitaCliente = citas.some(
+      (c) =>
+        new Date(c.fecha_hora).getTime() === targetMs &&
+        c.servicio !== "BLOQUEADO" &&
+        c.estado !== "cancelada"
+    );
+    return !tieneCitaCliente;
+  });
 
   // Separación automática después de 2 minutos (120000 ms)
   const DOS_MINUTOS = 2 * 60 * 1000;
@@ -523,39 +551,40 @@ export default function AdminPage() {
                   {/* Botones para apartar o liberar horas */}
                   <div>
                     <p className="text-xs text-zinc-400 mb-2">
-                      Toca una hora si quieres apartarla o bloquearla:
+                      Toca una hora libre si quieres apartarla o bloquearla:
                     </p>
-                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                      {HORARIOS.filter(
-                        (h) =>
-                          h.horaNum >= horarioActualDia.inicio &&
-                          h.horaNum <= horarioActualDia.fin
-                      ).map((h) => {
-                        const fechaHoraISO = new Date(
-                          `${diaActualSeleccionado}T${h.valor}:00`
-                        ).toISOString();
-                        const bloqueada = citas.some(
-                          (c) =>
-                            new Date(c.fecha_hora).getTime() ===
-                              new Date(fechaHoraISO).getTime() &&
-                            c.servicio === "BLOQUEADO"
-                        );
-                        return (
-                          <button
-                            key={h.valor}
-                            type="button"
-                            onClick={() => alternarBloqueoHora(h.valor)}
-                            className={`py-2 rounded-xl border text-xs font-semibold transition ${
-                              bloqueada
-                                ? "bg-red-900/60 border-red-600 text-red-200"
-                                : "bg-zinc-950 border-zinc-800 text-zinc-300 hover:border-amber-500"
-                            }`}
-                          >
-                            {bloqueada ? `🔒 ${h.etiqueta}` : h.etiqueta}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {horasParaApartar.length === 0 ? (
+                      <p className="text-xs text-zinc-500 bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-center">
+                        Todas las horas de este rango ya tienen citas reservadas.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                        {horasParaApartar.map((h) => {
+                          const targetMs = new Date(
+                            `${diaActualSeleccionado}T${h.valor}:00`
+                          ).getTime();
+                          const bloqueada = citas.some(
+                            (c) =>
+                              new Date(c.fecha_hora).getTime() === targetMs &&
+                              c.servicio === "BLOQUEADO"
+                          );
+                          return (
+                            <button
+                              key={h.valor}
+                              type="button"
+                              onClick={() => alternarBloqueoHora(h.valor)}
+                              className={`py-2 rounded-xl border text-xs font-semibold transition ${
+                                bloqueada
+                                  ? "bg-red-900/60 border-red-600 text-red-200"
+                                  : "bg-zinc-950 border-zinc-800 text-zinc-300 hover:border-amber-500"
+                              }`}
+                            >
+                              {bloqueada ? `🔒 ${h.etiqueta}` : h.etiqueta}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </>
               )}
