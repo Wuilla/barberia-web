@@ -16,6 +16,24 @@ const PRECIOS: Record<string, number> = {
   "Corte + Barba": 13,
 };
 
+const HORARIOS = [
+  { valor: "08:00", horaNum: 8, etiqueta: "8:00 AM" },
+  { valor: "09:00", horaNum: 9, etiqueta: "9:00 AM" },
+  { valor: "10:00", horaNum: 10, etiqueta: "10:00 AM" },
+  { valor: "11:00", horaNum: 11, etiqueta: "11:00 AM" },
+  { valor: "12:00", horaNum: 12, etiqueta: "12:00 PM" },
+  { valor: "13:00", horaNum: 13, etiqueta: "1:00 PM" },
+  { valor: "14:00", horaNum: 14, etiqueta: "2:00 PM" },
+  { valor: "15:00", horaNum: 15, etiqueta: "3:00 PM" },
+  { valor: "16:00", horaNum: 16, etiqueta: "4:00 PM" },
+  { valor: "17:00", horaNum: 17, etiqueta: "5:00 PM" },
+  { valor: "18:00", horaNum: 18, etiqueta: "6:00 PM" },
+  { valor: "19:00", horaNum: 19, etiqueta: "7:00 PM" },
+  { valor: "20:00", horaNum: 20, etiqueta: "8:00 PM" },
+  { valor: "21:00", horaNum: 21, etiqueta: "9:00 PM" },
+  { valor: "22:00", horaNum: 22, etiqueta: "10:00 PM" },
+];
+
 interface Cita {
   id: string | number;
   cliente_nombre: string;
@@ -23,6 +41,12 @@ interface Cita {
   servicio: string;
   fecha_hora: string;
   estado: string;
+  completada_en?: string | null;
+}
+
+interface HorarioDia {
+  inicio: number;
+  fin: number;
 }
 
 export default function AdminPage() {
@@ -33,8 +57,21 @@ export default function AdminPage() {
     null
   );
   const [reseteando, setReseteando] = useState(false);
-  const [citasAbiertas, setCitasAbiertas] = useState(true);
-  const [cambiandoAgenda, setCambiandoAgenda] = useState(false);
+
+  // Configuración por día
+  const [diasPausados, setDiasPausados] = useState<string[]>([]);
+  const [horariosPorDia, setHorariosPorDia] = useState<
+    Record<string, HorarioDia>
+  >({});
+  const [guardandoConfig, setGuardandoConfig] = useState(false);
+  const [mostrarControlHorario, setMostrarControlHorario] = useState(false);
+
+  // Pestaña activa: "pendientes" o "historial"
+  const [pestana, setPestana] = useState<"pendientes" | "historial">(
+    "pendientes"
+  );
+  const [ahoraMs, setAhoraMs] = useState(Date.now());
+
   const [limites, setLimites] = useState<{
     inicioHoy: number;
     inicioSemana: number;
@@ -45,11 +82,12 @@ export default function AdminPage() {
     if (!silencioso) setCargando(true);
     const { data, error } = await supabase
       .from("citas")
-      .select("id, cliente_nombre, cliente_whatsapp, servicio, fecha_hora, estado")
+      .select(
+        "id, cliente_nombre, cliente_whatsapp, servicio, fecha_hora, estado, completada_en"
+      )
       .order("fecha_hora", { ascending: true });
 
     if (!error && data) {
-      // Limpieza automática: si hay citas canceladas en la base de datos, se borran solas
       const canceladasIds = data
         .filter((c) => c.estado === "cancelada")
         .map((c) => c.id);
@@ -63,15 +101,20 @@ export default function AdminPage() {
     if (!silencioso) setCargando(false);
   }, []);
 
-  const cargarEstadoAgenda = useCallback(async () => {
+  const cargarConfig = useCallback(async () => {
     const { data, error } = await supabase
       .from("configuracion")
-      .select("citas_abiertas")
+      .select("dias_pausados, horarios_por_dia")
       .eq("id", 1)
       .single();
 
     if (!error && data) {
-      setCitasAbiertas(Boolean(data.citas_abiertas));
+      setDiasPausados(Array.isArray(data.dias_pausados) ? data.dias_pausados : []);
+      setHorariosPorDia(
+        data.horarios_por_dia && typeof data.horarios_por_dia === "object"
+          ? data.horarios_por_dia
+          : {}
+      );
     }
   }, []);
 
@@ -94,8 +137,8 @@ export default function AdminPage() {
     });
 
     cargarCitas();
-    cargarEstadoAgenda();
-  }, [cargarCitas, cargarEstadoAgenda]);
+    cargarConfig();
+  }, [cargarCitas, cargarConfig]);
 
   useEffect(() => {
     const canal = supabase
@@ -103,79 +146,156 @@ export default function AdminPage() {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "citas" },
-        () => {
-          cargarCitas(true);
-        }
+        () => cargarCitas(true)
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "configuracion" },
-        () => {
-          cargarEstadoAgenda();
-        }
+        () => cargarConfig()
       )
       .subscribe();
 
     const intervalo = setInterval(() => {
+      setAhoraMs(Date.now());
       cargarCitas(true);
-      cargarEstadoAgenda();
+      cargarConfig();
     }, 15000);
 
     return () => {
       supabase.removeChannel(canal);
       clearInterval(intervalo);
     };
-  }, [cargarCitas, cargarEstadoAgenda]);
+  }, [cargarCitas, cargarConfig]);
 
-  const alternarAgenda = async () => {
-    setCambiandoAgenda(true);
-    const nuevoEstado = !citasAbiertas;
+  // Pausar / reanudar SOLO la fecha seleccionada
+  const diaActualSeleccionado = filtroFecha;
+  const diaEstaPausado =
+    !!diaActualSeleccionado && diasPausados.includes(diaActualSeleccionado);
+
+  const alternarPausaDia = async () => {
+    if (!diaActualSeleccionado) {
+      alert("Primero selecciona un día en el filtro de fecha.");
+      return;
+    }
+    setGuardandoConfig(true);
+    const nuevosDias = diaEstaPausado
+      ? diasPausados.filter((d) => d !== diaActualSeleccionado)
+      : [...diasPausados, diaActualSeleccionado];
+
     const { error } = await supabase
       .from("configuracion")
-      .update({ citas_abiertas: nuevoEstado })
+      .update({ dias_pausados: nuevosDias })
       .eq("id", 1);
 
-    setCambiandoAgenda(false);
-
+    setGuardandoConfig(false);
     if (error) {
-      alert("Error al cambiar el estado de la agenda: " + error.message);
+      alert("Error al cambiar el estado del día: " + error.message);
+      return;
+    }
+    setDiasPausados(nuevosDias);
+  };
+
+  // Guardar horario de trabajo del día seleccionado
+  const horarioActualDia: HorarioDia =
+    (diaActualSeleccionado && horariosPorDia[diaActualSeleccionado]) || {
+      inicio: 8,
+      fin: 22,
+    };
+
+  const guardarHorarioDia = async (inicio: number, fin: number) => {
+    if (!diaActualSeleccionado) return;
+    if (inicio > fin) {
+      alert("La hora de inicio no puede ser mayor que la hora de fin.");
+      return;
+    }
+    setGuardandoConfig(true);
+    const nuevoMapa = {
+      ...horariosPorDia,
+      [diaActualSeleccionado]: { inicio, fin },
+    };
+
+    const { error } = await supabase
+      .from("configuracion")
+      .update({ horarios_por_dia: nuevoMapa })
+      .eq("id", 1);
+
+    setGuardandoConfig(false);
+    if (error) {
+      alert("Error al guardar horario: " + error.message);
+      return;
+    }
+    setHorariosPorDia(nuevoMapa);
+  };
+
+  // Bloquear o desbloquear una hora puntual (Cliente VIP / Apartado)
+  const alternarBloqueoHora = async (horaValor: string) => {
+    if (!diaActualSeleccionado) return;
+    const fechaHoraISO = new Date(
+      `${diaActualSeleccionado}T${horaValor}:00`
+    ).toISOString();
+
+    const bloqueoExistente = citas.find(
+      (c) =>
+        new Date(c.fecha_hora).getTime() === new Date(fechaHoraISO).getTime() &&
+        c.servicio === "BLOQUEADO"
+    );
+
+    if (bloqueoExistente) {
+      await supabase.from("citas").delete().eq("id", bloqueoExistente.id);
+      setCitas((prev) => prev.filter((c) => c.id !== bloqueoExistente.id));
       return;
     }
 
-    setCitasAbiertas(nuevoEstado);
+    const { error } = await supabase.from("citas").insert([
+      {
+        cliente_nombre: "Horario Apartado (VIP)",
+        cliente_whatsapp: "00000000000",
+        servicio: "BLOQUEADO",
+        duracion_minutos: 60,
+        fecha_hora: fechaHoraISO,
+        estado: "bloqueado",
+      },
+    ]);
+
+    if (error) {
+      alert("Error al apartar la hora: " + error.message);
+      return;
+    }
+    await cargarCitas(true);
   };
 
   const cambiarEstado = async (id: string | number, nuevoEstado: string) => {
     setActualizandoId(id);
 
-    // Si se cancela, se elimina automáticamente de Supabase y del panel
     if (nuevoEstado === "cancelada") {
       const { error } = await supabase.from("citas").delete().eq("id", id);
       setActualizandoId(null);
-
       if (error) {
         alert("Error al cancelar la cita: " + error.message);
         return;
       }
-
       setCitas((prev) => prev.filter((c) => c.id !== id));
       return;
     }
 
+    const ahoraISO = new Date().toISOString();
     const { error } = await supabase
       .from("citas")
-      .update({ estado: nuevoEstado })
+      .update({ estado: nuevoEstado, completada_en: ahoraISO })
       .eq("id", id);
 
     setActualizandoId(null);
-
     if (error) {
       alert("Error al actualizar estado: " + error.message);
       return;
     }
 
     setCitas((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, estado: nuevoEstado } : c))
+      prev.map((c) =>
+        c.id === id
+          ? { ...c, estado: nuevoEstado, completada_en: ahoraISO }
+          : c
+      )
     );
   };
 
@@ -189,18 +309,17 @@ export default function AdminPage() {
     const ids = citas.map((c) => c.id);
     const { error } = await supabase.from("citas").delete().in("id", ids);
     setReseteando(false);
-
     if (error) {
       alert("Error al resetear: " + error.message);
       return;
     }
-
     setCitas([]);
     alert("Listo: todas las citas fueron eliminadas.");
   };
 
   const obtenerPrecio = (servicio: string) => PRECIOS[servicio] ?? 0;
 
+  // Estadísticas (excluyen bloqueos VIP)
   const completadas = citas.filter((c) => c.estado === "completada");
 
   const statsHoy = limites
@@ -222,7 +341,8 @@ export default function AdminPage() {
   const sumar = (lista: Cita[]) =>
     lista.reduce((acc, c) => acc + obtenerPrecio(c.servicio), 0);
 
-  const citasFiltradas = filtroFecha
+  // Filtrado por fecha
+  const citasDelDia = filtroFecha
     ? citas.filter((c) => {
         const d = new Date(c.fecha_hora);
         const yyyy = d.getFullYear();
@@ -231,6 +351,24 @@ export default function AdminPage() {
         return `${yyyy}-${mm}-${dd}` === filtroFecha;
       })
     : citas;
+
+  // Separación automática después de 2 minutos (120000 ms)
+  const DOS_MINUTOS = 2 * 60 * 1000;
+  const citasPendientes = citasDelDia.filter((c) => {
+    if (c.estado === "bloqueado") return true;
+    if (c.estado !== "completada") return true;
+    const tComp = c.completada_en ? new Date(c.completada_en).getTime() : 0;
+    return ahoraMs - tComp < DOS_MINUTOS;
+  });
+
+  const citasHistorial = citasDelDia.filter((c) => {
+    if (c.estado !== "completada") return false;
+    const tComp = c.completada_en ? new Date(c.completada_en).getTime() : 0;
+    return ahoraMs - tComp >= DOS_MINUTOS;
+  });
+
+  const listaVisible =
+    pestana === "pendientes" ? citasPendientes : citasHistorial;
 
   const formatearFechaHora = (iso: string) => {
     const d = new Date(iso);
@@ -258,19 +396,26 @@ export default function AdminPage() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              disabled={cambiandoAgenda}
-              onClick={alternarAgenda}
+              disabled={guardandoConfig || !diaActualSeleccionado}
+              onClick={alternarPausaDia}
               className={`px-4 py-2 rounded-xl text-xs font-bold border transition disabled:opacity-50 ${
-                citasAbiertas
-                  ? "bg-emerald-950/60 border-emerald-700 text-emerald-300 hover:bg-emerald-900"
-                  : "bg-red-950/60 border-red-700 text-red-300 hover:bg-red-900"
+                diaEstaPausado
+                  ? "bg-red-950/60 border-red-700 text-red-300 hover:bg-red-900"
+                  : "bg-emerald-950/60 border-emerald-700 text-emerald-300 hover:bg-emerald-900"
               }`}
             >
-              {cambiandoAgenda
-                ? "Cambiando..."
-                : citasAbiertas
-                ? "🟢 Recibiendo citas (Pausar)"
-                : "🔴 Citas pausadas (Reanudar)"}
+              {guardandoConfig
+                ? "Guardando..."
+                : diaEstaPausado
+                ? `🔴 Día pausado (Reactivar)`
+                : `🟢 Pausar solo este día`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMostrarControlHorario(!mostrarControlHorario)}
+              className="bg-zinc-900 border border-zinc-800 hover:border-amber-500 px-4 py-2 rounded-xl text-xs font-semibold text-amber-400"
+            >
+              ⏰ Horario / VIP
             </button>
             <button
               type="button"
@@ -289,6 +434,90 @@ export default function AdminPage() {
             </button>
           </div>
         </div>
+
+        {/* Panel desplegable de Horario personalizado + Bloqueo VIP */}
+        {mostrarControlHorario && diaActualSeleccionado && (
+          <div className="bg-zinc-900 border border-amber-500/40 rounded-2xl p-4 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <p className="text-sm font-bold text-amber-400">
+                Configurar día: {diaActualSeleccionado}
+              </p>
+              <div className="flex items-center gap-2 text-xs">
+                <label className="text-zinc-400">De:</label>
+                <select
+                  value={horarioActualDia.inicio}
+                  onChange={(e) =>
+                    guardarHorarioDia(
+                      Number(e.target.value),
+                      horarioActualDia.fin
+                    )
+                  }
+                  className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100"
+                >
+                  {HORARIOS.map((h) => (
+                    <option key={h.horaNum} value={h.horaNum}>
+                      {h.etiqueta}
+                    </option>
+                  ))}
+                </select>
+                <label className="text-zinc-400">a:</label>
+                <select
+                  value={horarioActualDia.fin}
+                  onChange={(e) =>
+                    guardarHorarioDia(
+                      horarioActualDia.inicio,
+                      Number(e.target.value)
+                    )
+                  }
+                  className="bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1 text-zinc-100"
+                >
+                  {HORARIOS.map((h) => (
+                    <option key={h.horaNum} value={h.horaNum}>
+                      {h.etiqueta}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <p className="text-xs text-zinc-400 mb-2">
+                Toca una hora para apartarla / bloquearla (Cliente VIP):
+              </p>
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                {HORARIOS.filter(
+                  (h) =>
+                    h.horaNum >= horarioActualDia.inicio &&
+                    h.horaNum <= horarioActualDia.fin
+                ).map((h) => {
+                  const fechaHoraISO = new Date(
+                    `${diaActualSeleccionado}T${h.valor}:00`
+                  ).toISOString();
+                  const bloqueada = citas.some(
+                    (c) =>
+                      new Date(c.fecha_hora).getTime() ===
+                        new Date(fechaHoraISO).getTime() &&
+                      c.servicio === "BLOQUEADO"
+                  );
+                  return (
+                    <button
+                      key={h.valor}
+                      type="button"
+                      onClick={() => alternarBloqueoHora(h.valor)}
+                      className={`py-2 rounded-xl border text-xs font-semibold transition ${
+                        bloqueada
+                          ? "bg-red-900/60 border-red-600 text-red-200"
+                          : "bg-zinc-950 border-zinc-800 text-zinc-300 hover:border-amber-500"
+                      }`}
+                    >
+                      {bloqueada ? `🔒 ${h.etiqueta}` : h.etiqueta}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
@@ -332,15 +561,30 @@ export default function AdminPage() {
               className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-amber-500"
             />
           </div>
-          {filtroFecha && (
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setFiltroFecha("")}
-              className="text-xs text-amber-400 hover:underline"
+              onClick={() => setPestana("pendientes")}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                pestana === "pendientes"
+                  ? "bg-amber-500 text-zinc-950"
+                  : "bg-zinc-950 text-zinc-400 border border-zinc-800"
+              }`}
             >
-              Ver todas las fechas
+              Pendientes ({citasPendientes.length})
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => setPestana("historial")}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                pestana === "historial"
+                  ? "bg-emerald-600 text-white"
+                  : "bg-zinc-950 text-zinc-400 border border-zinc-800"
+              }`}
+            >
+              Historial ({citasHistorial.length})
+            </button>
+          </div>
         </div>
 
         <div className="space-y-3">
@@ -348,13 +592,16 @@ export default function AdminPage() {
             <p className="text-sm text-zinc-400 text-center py-8">
               Cargando citas...
             </p>
-          ) : citasFiltradas.length === 0 ? (
+          ) : listaVisible.length === 0 ? (
             <p className="text-sm text-zinc-400 text-center bg-zinc-900 border border-zinc-800 rounded-2xl py-8">
-              No hay citas para esta fecha.
+              {pestana === "pendientes"
+                ? "No hay citas pendientes para esta fecha."
+                : "No hay citas en el historial para esta fecha."}
             </p>
           ) : (
-            citasFiltradas.map((c) => {
+            listaVisible.map((c) => {
               const precio = obtenerPrecio(c.servicio);
+              const esBloqueo = c.servicio === "BLOQUEADO";
               let telLimpio = c.cliente_whatsapp.replace(/\D/g, "");
               if (telLimpio.startsWith("0")) {
                 telLimpio = "58" + telLimpio.slice(1);
@@ -381,35 +628,41 @@ export default function AdminPage() {
                         className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
                           c.estado === "completada"
                             ? "bg-emerald-500/20 text-emerald-400"
+                            : esBloqueo
+                            ? "bg-zinc-700 text-zinc-200"
                             : "bg-amber-500/20 text-amber-400"
                         }`}
                       >
-                        {c.estado}
+                        {esBloqueo ? "Apartada" : c.estado}
                       </span>
                     </div>
-                    <p className="text-xs text-zinc-300">
-                      {c.servicio}{" "}
-                      <span className="text-amber-400 font-bold">
-                        (${precio})
-                      </span>
-                    </p>
+                    {!esBloqueo && (
+                      <p className="text-xs text-zinc-300">
+                        {c.servicio}{" "}
+                        <span className="text-amber-400 font-bold">
+                          (${precio})
+                        </span>
+                      </p>
+                    )}
                     <p className="text-xs text-zinc-400">
-                      {formatearFechaHora(c.fecha_hora)} • Tel:{" "}
-                      {c.cliente_whatsapp}
+                      {formatearFechaHora(c.fecha_hora)}
+                      {!esBloqueo && ` • Tel: ${c.cliente_whatsapp}`}
                     </p>
                   </div>
 
                   <div className="flex flex-wrap gap-2">
-                    <a
-                      href={`https://wa.me/${telLimpio}?text=${msgRecordatorio}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 hover:border-zinc-500 text-xs font-semibold"
-                    >
-                      WhatsApp
-                    </a>
+                    {!esBloqueo && (
+                      <a
+                        href={`https://wa.me/${telLimpio}?text=${msgRecordatorio}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 hover:border-zinc-500 text-xs font-semibold"
+                      >
+                        WhatsApp
+                      </a>
+                    )}
 
-                    {c.estado !== "completada" && (
+                    {!esBloqueo && c.estado !== "completada" && (
                       <button
                         type="button"
                         disabled={actualizandoId === c.id}
@@ -426,7 +679,7 @@ export default function AdminPage() {
                       onClick={() => cambiarEstado(c.id, "cancelada")}
                       className="px-3 py-2 rounded-xl bg-red-600/80 hover:bg-red-500 disabled:opacity-50 text-white text-xs font-bold"
                     >
-                      Cancelar
+                      {esBloqueo ? "Liberar" : "Cancelar"}
                     </button>
                   </div>
                 </div>

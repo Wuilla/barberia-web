@@ -58,6 +58,11 @@ interface DiaOpcion {
   mes: string;
 }
 
+interface HorarioDia {
+  inicio: number;
+  fin: number;
+}
+
 export default function HomePage() {
   const [servicioIdx, setServicioIdx] = useState(0);
   const [dias, setDias] = useState<DiaOpcion[]>([]);
@@ -67,7 +72,12 @@ export default function HomePage() {
   const [hora, setHora] = useState("");
   const [horasOcupadas, setHorasOcupadas] = useState<string[]>([]);
   const [cargandoHoras, setCargandoHoras] = useState(false);
-  const [citasAbiertas, setCitasAbiertas] = useState(true);
+
+  const [diasPausados, setDiasPausados] = useState<string[]>([]);
+  const [horariosPorDia, setHorariosPorDia] = useState<
+    Record<string, HorarioDia>
+  >({});
+
   const [nombre, setNombre] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [guardando, setGuardando] = useState(false);
@@ -96,23 +106,26 @@ export default function HomePage() {
     }
 
     const hoy = lista[0].fechaISO;
-    const hActual = ahora.getHours();
-
     setDias(lista);
     setHoyISO(hoy);
-    setHoraActual(hActual);
+    setHoraActual(ahora.getHours());
     setFecha(hoy);
   }, []);
 
-  const cargarEstadoAgenda = useCallback(async () => {
+  const cargarConfig = useCallback(async () => {
     const { data, error } = await supabase
       .from("configuracion")
-      .select("citas_abiertas")
+      .select("dias_pausados, horarios_por_dia")
       .eq("id", 1)
       .single();
 
     if (!error && data) {
-      setCitasAbiertas(Boolean(data.citas_abiertas));
+      setDiasPausados(Array.isArray(data.dias_pausados) ? data.dias_pausados : []);
+      setHorariosPorDia(
+        data.horarios_por_dia && typeof data.horarios_por_dia === "object"
+          ? data.horarios_por_dia
+          : {}
+      );
     }
   }, []);
 
@@ -147,11 +160,9 @@ export default function HomePage() {
   );
 
   useEffect(() => {
-    cargarEstadoAgenda();
-    if (fecha) {
-      cargarHorasOcupadas(fecha);
-    }
-  }, [fecha, cargarHorasOcupadas, cargarEstadoAgenda]);
+    cargarConfig();
+    if (fecha) cargarHorasOcupadas(fecha);
+  }, [fecha, cargarHorasOcupadas, cargarConfig]);
 
   useEffect(() => {
     const canal = supabase
@@ -166,15 +177,13 @@ export default function HomePage() {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "configuracion" },
-        () => {
-          cargarEstadoAgenda();
-        }
+        () => cargarConfig()
       )
       .subscribe();
 
     const intervalo = setInterval(() => {
       setHoraActual(new Date().getHours());
-      cargarEstadoAgenda();
+      cargarConfig();
       if (fecha) cargarHorasOcupadas(fecha, true);
     }, 15000);
 
@@ -182,13 +191,21 @@ export default function HomePage() {
       supabase.removeChannel(canal);
       clearInterval(intervalo);
     };
-  }, [fecha, cargarHorasOcupadas, cargarEstadoAgenda]);
+  }, [fecha, cargarHorasOcupadas, cargarConfig]);
 
-  const horariosDisponibles = HORARIOS.filter((h) => {
-    const yaPaso = fecha === hoyISO && h.horaNum <= horaActual;
-    const estaOcupada = horasOcupadas.includes(h.valor);
-    return !yaPaso && !estaOcupada;
-  });
+  const diaPausado = !!fecha && diasPausados.includes(fecha);
+  const rangoDia: HorarioDia =
+    (fecha && horariosPorDia[fecha]) || { inicio: 8, fin: 22 };
+
+  const horariosDisponibles = diaPausado
+    ? []
+    : HORARIOS.filter((h) => {
+        const dentroRango =
+          h.horaNum >= rangoDia.inicio && h.horaNum <= rangoDia.fin;
+        const yaPaso = fecha === hoyISO && h.horaNum <= horaActual;
+        const estaOcupada = horasOcupadas.includes(h.valor);
+        return dentroRango && !yaPaso && !estaOcupada;
+      });
 
   useEffect(() => {
     if (horariosDisponibles.length === 0) {
@@ -207,8 +224,8 @@ export default function HomePage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!citasAbiertas) {
-      alert("El barbero pausó la toma de citas temporalmente.");
+    if (diaPausado) {
+      alert("El barbero pausó la agenda para este día. Elige otra fecha.");
       return;
     }
 
@@ -226,19 +243,6 @@ export default function HomePage() {
     }
 
     setGuardando(true);
-
-    const { data: configActual } = await supabase
-      .from("configuracion")
-      .select("citas_abiertas")
-      .eq("id", 1)
-      .single();
-
-    if (configActual && !configActual.citas_abiertas) {
-      setCitasAbiertas(false);
-      setGuardando(false);
-      alert("Lo sentimos, el barbero acaba de pausar la toma de citas.");
-      return;
-    }
 
     const fechaHoraISO = new Date(`${fecha}T${hora}:00`).toISOString();
     const { data: existentes } = await supabase
@@ -319,18 +323,6 @@ export default function HomePage() {
             Elige tu servicio y bloquea tu hora. Atendemos de 8:00 AM a 10:00 PM.
           </p>
         </div>
-
-        {!citasAbiertas && (
-          <div className="mb-6 bg-red-950/60 border border-red-700 rounded-2xl p-4 text-center">
-            <p className="text-sm font-bold text-red-300">
-              ⛔ La toma de citas está pausada temporalmente
-            </p>
-            <p className="text-xs text-red-200/80 mt-1">
-              El barbero cerró la agenda por el momento. Intenta de nuevo más
-              tarde.
-            </p>
-          </div>
-        )}
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <section>
@@ -433,6 +425,10 @@ export default function HomePage() {
                   <p className="text-xs text-zinc-400 bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-center">
                     Cargando disponibilidad...
                   </p>
+                ) : diaPausado ? (
+                  <p className="text-xs text-red-300 bg-red-950/50 border border-red-800 rounded-xl p-3 text-center font-semibold">
+                    ⛔ El barbero no recibirá citas este día. Selecciona otro día.
+                  </p>
                 ) : horariosDisponibles.length === 0 ? (
                   <p className="text-xs text-amber-400 bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-center">
                     Ya no quedan horas disponibles para este día. Selecciona
@@ -506,11 +502,11 @@ export default function HomePage() {
 
           <button
             type="submit"
-            disabled={!citasAbiertas || guardando || cargandoHoras || !hora}
+            disabled={diaPausado || guardando || cargandoHoras || !hora}
             className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 font-bold py-3.5 rounded-xl transition text-sm"
           >
-            {!citasAbiertas
-              ? "Citas pausadas"
+            {diaPausado
+              ? "Agenda cerrada este día"
               : guardando
               ? "Verificando y agendando..."
               : "Confirmar Reserva"}
