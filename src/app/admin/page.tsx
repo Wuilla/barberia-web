@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type Session } from "@supabase/supabase-js";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -50,13 +50,22 @@ interface HorarioDia {
 }
 
 export default function AdminPage() {
+  // Autenticación
+  const [session, setSession] = useState<Session | null>(null);
+  const [verificandoAuth, setVerificandoAuth] = useState(true);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [recordarUsuario, setRecordarUsuario] = useState(true);
+  const [errorLogin, setErrorLogin] = useState("");
+  const [iniciandoSesion, setIniciandoSesion] = useState(false);
+
+  // Datos del panel
   const [citas, setCitas] = useState<Cita[]>([]);
   const [cargando, setCargando] = useState(true);
   const [filtroFecha, setFiltroFecha] = useState("");
   const [actualizandoId, setActualizandoId] = useState<string | number | null>(
     null
   );
-  const [reseteando, setReseteando] = useState(false);
 
   // Configuración por día
   const [diasPausados, setDiasPausados] = useState<string[]>([]);
@@ -78,6 +87,57 @@ export default function AdminPage() {
     inicioMes: number;
   } | null>(null);
 
+  useEffect(() => {
+    // Recuperar correo guardado si el usuario marcó "Recordar usuario"
+    const correoGuardado = window.localStorage.getItem("barber_admin_email");
+    if (correoGuardado) {
+      setEmail(correoGuardado);
+      setRecordarUsuario(true);
+    }
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session);
+      setVerificandoAuth(false);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const iniciarSesion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorLogin("");
+    setIniciandoSesion(true);
+
+    const correoLimpio = email.trim();
+    const { error } = await supabase.auth.signInWithPassword({
+      email: correoLimpio,
+      password,
+    });
+
+    setIniciandoSesion(false);
+    if (error) {
+      setErrorLogin("Correo o contraseña incorrectos.");
+      return;
+    }
+
+    if (recordarUsuario) {
+      window.localStorage.setItem("barber_admin_email", correoLimpio);
+    } else {
+      window.localStorage.removeItem("barber_admin_email");
+    }
+  };
+
+  const cerrarSesion = async () => {
+    await supabase.auth.signOut();
+    setCitas([]);
+  };
+
   const cargarCitas = useCallback(async (silencioso = false) => {
     if (!silencioso) setCargando(true);
     const { data, error } = await supabase
@@ -88,14 +148,6 @@ export default function AdminPage() {
       .order("fecha_hora", { ascending: true });
 
     if (!error && data) {
-      const canceladasIds = data
-        .filter((c) => c.estado === "cancelada")
-        .map((c) => c.id);
-
-      if (canceladasIds.length > 0) {
-        await supabase.from("citas").delete().in("id", canceladasIds);
-      }
-
       setCitas(data.filter((c) => c.estado !== "cancelada"));
     }
     if (!silencioso) setCargando(false);
@@ -139,11 +191,13 @@ export default function AdminPage() {
     });
 
     setAhoraMs(Date.now());
-    cargarCitas();
-    cargarConfig();
-  }, [cargarCitas, cargarConfig]);
+  }, []);
 
   useEffect(() => {
+    if (!session) return;
+    cargarCitas();
+    cargarConfig();
+
     const canal = supabase
       .channel("cambios-admin")
       .on(
@@ -168,7 +222,89 @@ export default function AdminPage() {
       supabase.removeChannel(canal);
       clearInterval(intervalo);
     };
-  }, [cargarCitas, cargarConfig]);
+  }, [session, cargarCitas, cargarConfig]);
+
+  // Pantalla de carga inicial
+  if (verificandoAuth) {
+    return (
+      <main className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-4">
+        <p className="text-sm text-zinc-400">Verificando sesión...</p>
+      </main>
+    );
+  }
+
+  // Pantalla de Login si no ha iniciado sesión
+  if (!session) {
+    return (
+      <main className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-4">
+        <form
+          onSubmit={iniciarSesion}
+          className="w-full max-w-sm bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-4"
+        >
+          <div className="text-center">
+            <p className="text-amber-500 font-bold tracking-widest text-xs uppercase">
+              ✂ Barber Studio
+            </p>
+            <h1 className="text-xl font-bold mt-1">Acceso Administrador</h1>
+          </div>
+
+          {errorLogin && (
+            <p className="text-xs text-red-300 bg-red-950/60 border border-red-800 rounded-xl p-2.5 text-center">
+              {errorLogin}
+            </p>
+          )}
+
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Correo</label>
+            <input
+              type="email"
+              name="email"
+              autoComplete="username"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="barber@studio.com"
+              className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm text-zinc-100 focus:outline-none focus:border-amber-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">
+              Contraseña
+            </label>
+            <input
+              type="password"
+              name="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm text-zinc-100 focus:outline-none focus:border-amber-500"
+            />
+          </div>
+
+          <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={recordarUsuario}
+              onChange={(e) => setRecordarUsuario(e.target.checked)}
+              className="w-4 h-4 accent-amber-500 rounded cursor-pointer"
+            />
+            Recordar usuario en este dispositivo
+          </label>
+
+          <button
+            type="submit"
+            disabled={iniciandoSesion}
+            className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 font-bold py-3 rounded-xl transition text-sm"
+          >
+            {iniciandoSesion ? "Entrando..." : "Entrar al panel"}
+          </button>
+        </form>
+      </main>
+    );
+  }
 
   // Pausar / reanudar SOLO la fecha seleccionada
   const diaActualSeleccionado = filtroFecha;
@@ -230,7 +366,7 @@ export default function AdminPage() {
     setHorariosPorDia(nuevoMapa);
   };
 
-  // Apartar o liberar una hora puntual (evita bloquear horas con citas reales)
+  // Apartar o liberar una hora puntual
   const alternarBloqueoHora = async (horaValor: string) => {
     if (!diaActualSeleccionado) return;
     const fechaHoraISO = new Date(
@@ -280,10 +416,20 @@ export default function AdminPage() {
     await cargarCitas(true);
   };
 
-  const cambiarEstado = async (id: string | number, nuevoEstado: string) => {
-    setActualizandoId(id);
-
+  const cambiarEstado = async (
+    id: string | number,
+    nuevoEstado: string,
+    esBloqueo = false
+  ) => {
     if (nuevoEstado === "cancelada") {
+      const confirmar = window.confirm(
+        esBloqueo
+          ? "¿Seguro que quieres liberar esta hora apartada?"
+          : "¿Seguro que quieres cancelar y eliminar esta cita?"
+      );
+      if (!confirmar) return;
+
+      setActualizandoId(id);
       const { error } = await supabase.from("citas").delete().eq("id", id);
       setActualizandoId(null);
       if (error) {
@@ -294,6 +440,7 @@ export default function AdminPage() {
       return;
     }
 
+    setActualizandoId(id);
     const ahoraISO = new Date().toISOString();
     const { error } = await supabase
       .from("citas")
@@ -313,24 +460,6 @@ export default function AdminPage() {
           : c
       )
     );
-  };
-
-  const resetearCitas = async () => {
-    const confirmar = window.confirm(
-      "¿Seguro que quieres borrar TODAS las citas y dejar la app en cero? Esto no se puede deshacer."
-    );
-    if (!confirmar) return;
-
-    setReseteando(true);
-    const ids = citas.map((c) => c.id);
-    const { error } = await supabase.from("citas").delete().in("id", ids);
-    setReseteando(false);
-    if (error) {
-      alert("Error al resetear: " + error.message);
-      return;
-    }
-    setCitas([]);
-    alert("Listo: todas las citas fueron eliminadas.");
   };
 
   const obtenerPrecio = (servicio: string) => PRECIOS[servicio] ?? 0;
@@ -370,7 +499,7 @@ export default function AdminPage() {
       })
     : citas;
 
-  // Horas que se muestran en la cuadrícula para apartar (oculta las ya reservadas por clientes)
+  // Horas para apartar (oculta las reservadas por clientes)
   const horasParaApartar = HORARIOS.filter((h) => {
     if (h.horaNum < horarioActualDia.inicio || h.horaNum > horarioActualDia.fin) {
       return false;
@@ -385,7 +514,7 @@ export default function AdminPage() {
     return !tieneCitaCliente;
   });
 
-  // Separación automática después de 2 minutos (120000 ms)
+  // Separación automática después de 2 minutos
   const DOS_MINUTOS = 2 * 60 * 1000;
   const citasPendientes = citasDelDia.filter((c) => {
     if (c.servicio === "BLOQUEADO") return true;
@@ -436,11 +565,10 @@ export default function AdminPage() {
             </button>
             <button
               type="button"
-              disabled={reseteando || citas.length === 0}
-              onClick={resetearCitas}
-              className="bg-red-950/60 border border-red-800 hover:bg-red-900 disabled:opacity-50 px-4 py-2 rounded-xl text-xs font-semibold text-red-300"
+              onClick={cerrarSesion}
+              className="bg-zinc-900 border border-zinc-800 hover:border-red-700 px-4 py-2 rounded-xl text-xs font-semibold text-zinc-300"
             >
-              {reseteando ? "Borrando..." : "🗑 Resetear"}
+              Salir
             </button>
           </div>
         </div>
@@ -474,7 +602,6 @@ export default function AdminPage() {
 
           {mostrarControlHorario && (
             <div className="px-4 pb-4 pt-2 border-t border-zinc-800 space-y-4">
-              {/* Selector de día y pausa adentro */}
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <label className="text-xs text-zinc-400">Elegir día:</label>
@@ -503,7 +630,6 @@ export default function AdminPage() {
                 </button>
               </div>
 
-              {/* Horario de trabajo */}
               {diaActualSeleccionado && (
                 <>
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t border-zinc-800/80">
@@ -548,7 +674,6 @@ export default function AdminPage() {
                     </div>
                   </div>
 
-                  {/* Botones para apartar o liberar horas */}
                   <div>
                     <p className="text-xs text-zinc-400 mb-2">
                       Toca una hora libre si quieres apartarla o bloquearla:
@@ -739,7 +864,9 @@ export default function AdminPage() {
                       <button
                         type="button"
                         disabled={actualizandoId === c.id}
-                        onClick={() => cambiarEstado(c.id, "completada")}
+                        onClick={() =>
+                          cambiarEstado(c.id, "completada", esBloqueo)
+                        }
                         className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold"
                       >
                         ✓ Atendida
@@ -749,7 +876,9 @@ export default function AdminPage() {
                     <button
                       type="button"
                       disabled={actualizandoId === c.id}
-                      onClick={() => cambiarEstado(c.id, "cancelada")}
+                      onClick={() =>
+                        cambiarEstado(c.id, "cancelada", esBloqueo)
+                      }
                       className="px-3 py-2 rounded-xl bg-red-600/80 hover:bg-red-500 disabled:opacity-50 text-white text-xs font-bold"
                     >
                       {esBloqueo ? "Liberar" : "Cancelar"}
